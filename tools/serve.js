@@ -4,11 +4,13 @@
  * /graphql vers une instance OpenCTI. La page et l'API ont alors la même
  * origine, ce qui évite toute configuration CORS côté OpenCTI.
  *
- *   node tools/serve.js --target https://opencti.exemple.fr [--port 8080] [--insecure]
+ *   node tools/serve.js --target https://opencti.exemple.fr [--port 8080] [--host 0.0.0.0] [--insecure]
  *
  * Dans les Réglages de la page : mode « Instance OpenCTI », URL http://localhost:8080
  * et votre jeton API (il est transmis tel quel à OpenCTI, jamais stocké ici).
+ * (ou laissez l'URL vide : la page appelle alors son propre serveur).
  * --insecure accepte un certificat auto-signé sur l'instance cible.
+ * --host 0.0.0.0 ouvre le serveur aux autres postes (par défaut : 127.0.0.1 seulement).
  */
 'use strict';
 const http = require('node:http');
@@ -21,9 +23,10 @@ const opt = (name, def) => { const i = args.indexOf(`--${name}`); return i >= 0 
 const target = opt('target', process.env.OPENCTI_URL || '');
 const port = Number(opt('port', 8080));
 const insecure = args.includes('--insecure');
+const host = opt('host', process.env.OD_HOST || '127.0.0.1');
 const root = path.join(__dirname, '..');
 
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.woff2': 'font/woff2', '.md': 'text/plain; charset=utf-8' };
 
 const server = http.createServer((req, res) => {
   if (req.url.startsWith('/graphql')) {
@@ -49,7 +52,7 @@ const server = http.createServer((req, res) => {
   });
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`OpenDashboard : http://localhost:${port}`);
+server.listen(port, host, () => {
+  console.log(`OpenDashboard : http://${host === '0.0.0.0' ? '<ce-serveur>' : 'localhost'}:${port}`);
   console.log(target ? `/graphql → ${new URL('/graphql', target).href}${insecure ? ' (certificat non vérifié)' : ''}` : 'Pas de --target : seul le mock fonctionnera.');
 });

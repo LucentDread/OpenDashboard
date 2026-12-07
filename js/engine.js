@@ -72,8 +72,10 @@
           if (!this.mock) throw new Error('Le mock n’est pas encore chargé.');
           payload = await this.mock.execute(query, variables);
         } else {
-          if (!this.url) throw new Error('URL OpenCTI manquante (Réglages).');
-          const res = await fetch(this.url.replace(/\/+$/, '') + '/graphql', {
+          // URL vide : même origine que la page (page servie par le nginx d’OpenCTI ou par tools/serve.js).
+          const sameOrigin = !this.url && typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
+          if (!this.url && !sameOrigin) throw new Error('URL OpenCTI manquante (Réglages).');
+          const res = await fetch((sameOrigin ? '' : this.url.replace(/\/+$/, '')) + '/graphql', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
             body: JSON.stringify({ query, variables }),

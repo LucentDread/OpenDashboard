@@ -654,7 +654,7 @@ dialog textarea { min-height: 260px; }
             <label><b><input type="radio" name="mode" value="live" id="mode-live"> Instance OpenCTI</b><small>Appels directs à <code>/graphql</code> avec un jeton API. Le navigateur doit pouvoir joindre l’instance (CORS).</small></label>
           </div>
           <div class="two">
-            <label class="field"><span>URL de la plateforme</span><input type="url" id="set-url" placeholder="https://opencti.exemple.fr" autocomplete="off"></label>
+            <label class="field"><span>URL de la plateforme</span><input type="url" id="set-url" placeholder="vide = même serveur que cette page" autocomplete="off"></label>
             <label class="field"><span>Jeton API (Bearer)</span><input type="password" id="set-token" placeholder="Profil → Jeton d’API" autocomplete="off"></label>
           </div>
           <label class="check"><input type="checkbox" id="set-remember"> Mémoriser le jeton sur cet appareil</label>
@@ -703,6 +703,7 @@ dialog textarea { min-height: 260px; }
   </form>
 </dialog>
 
+<script src="config.js"></script>
 <script src="js/opencti-relations.js"></script>
 <script src="js/mock-data.js"></script>
 <script src="js/mock-server.js"></script>

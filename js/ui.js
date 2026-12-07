@@ -128,6 +128,7 @@
   // ---------------------------------------------------------------------------
   const settings = Object.assign(
     { mode: 'mock', url: '', token: '', remember: false, strategy: 'regardingOf', pageSize: 500, maxItems: 5000 },
+    window.OD_CONFIG || {}, // valeurs par défaut du déploiement (config.js)
     store.get('od.settings', {}),
   );
   const transport = new OD.Transport();

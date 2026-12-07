@@ -1,68 +1,143 @@
 # OpenDashboard
 
-Requêtes en profondeur et widgets pour **OpenCTI 6.7.x**, là où les filtres natifs s’arrêtent.
+Requêtes en profondeur, tableaux de bord et recherche pour **OpenCTI 6.7.x**, là où les filtres natifs s’arrêtent.
 
 OpenCTI sait filtrer une liste d’entités avec des groupes ET/OU, mais un filtre ne peut pas porter sur le *résultat d’une autre recherche*. Par exemple :
 
 > les modes opératoires (MOA) contenus dans des rapports dont le nom contient X **ou** qui contiennent X, **et** eux-mêmes liés à X.
 
-OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résultats (des listes d’identifiants) comme filtres natifs dans la requête parente. La requête finale envoyée à OpenCTI reste un `FilterGroup` standard.
+OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résultats (des listes d’identifiants) comme filtres natifs dans la requête parente. La requête envoyée à OpenCTI reste un `FilterGroup` standard.
 
-Ce dépôt est un **POC** : une page HTML autonome, sans framework ni build. Elle fonctionne contre une vraie instance ou contre un **mock intégré** qui simule l’API GraphQL d’OpenCTI 6.7.7 dans le navigateur.
+C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
+
+Version actuelle : **0.1.0** (premier POC utilisable, voir [CHANGELOG.md](CHANGELOG.md)).
+
+## Ce que fait l’outil
+
+| Onglet | Rôle |
+|---|---|
+| **Tableaux de bord** | plusieurs tableaux personnalisables, les 18 types de widgets d’OpenCTI, temporalité globale ou par widget, mise en page libre, import/export JSON |
+| **Recherche** | recherche plein texte avec facettes et filtres, fiche d’une entité (attributs, relations, conteneurs) |
+| **Explorateur** | constructeur de requêtes en profondeur, plan d’exécution, phrase en français, résultats |
+| **Journal** | toutes les requêtes GraphQL envoyées, copiables en JSON ou en `curl` |
+| **Réglages** | mode mock / instance, URL, jeton, stratégie de relation, garde-fous |
+
+## Utilisation
+
+### En bref
+
+| Je veux… | Comment | Serveur web ? |
+|---|---|---|
+| essayer avec les données fictives | double-cliquer sur `index.html` | **non** (`file://` suffit) |
+| l’utiliser sur une vraie instance, pour une équipe | déposer le dossier derrière le nginx d’OpenCTI (même origine) | **oui**, celui d’OpenCTI |
+| l’utiliser sur une vraie instance sans toucher à nginx | `node tools/serve.js --target https://opencti…` | **oui**, le mini-serveur fourni (Node seul) |
+| ouvrir `index.html` en `file://` sur une vraie instance | possible seulement si OpenCTI autorise le CORS pour l’origine `null` | non, mais déconseillé |
+
+Il n’y a **rien à installer** pour l’utiliser : pas de `npm install`, pas de base de données, pas de build. `node_modules` et `npm` ne servent qu’au développement (tests, régénération des fichiers `vendor/`).
+
+### 1. Récupérer la release
+
+Télécharger `opendashboard-0.1.0.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
+
+```
+opendashboard-0.1.0/
+  index.html        la page
+  config.js         réglages par défaut du déploiement (à adapter)
+  js/  vendor/      scripts, polices, fond de carte, graphql-js (mock)
+  tools/serve.js    mini-serveur facultatif (Node ≥ 18, sans dépendance)
+  README.md  CHANGELOG.md
+```
+
+Le contenu de l’archive est identique au dépôt au tag `v0.1.0` ; un `git clone` puis `git checkout v0.1.0` convient aussi.
+
+### 2. Choisir comment servir la page
+
+#### Sans serveur, en `file://` (mock)
+
+Double-cliquer sur `index.html`. Tout marche hors ligne avec les données fictives : tableaux de bord, recherche, explorateur. C’est le mode de démonstration.
+
+En `file://`, la page a l’origine `null`. Pour appeler une vraie instance, le navigateur exige alors qu’OpenCTI renvoie des en-têtes CORS autorisant cette origine, ce qui n’est généralement pas le cas (et n’est pas souhaitable). Pour une instance, utilisez l’une des deux options suivantes.
+
+#### Option A (recommandée) : derrière le nginx d’OpenCTI
+
+Copier le dossier sur le serveur (ex. `/opt/opendashboard/`) et ajouter un emplacement au `server` nginx qui sert déjà OpenCTI :
+
+```nginx
+location /opendashboard/ {
+    alias /opt/opendashboard/;
+    index index.html;
+}
+# /graphql est déjà servi par OpenCTI sur la même origine : rien d’autre à faire
+```
+
+Les utilisateurs ouvrent `https://opencti.interne/opendashboard/`. La page et l’API ont la même origine : **pas de CORS**, le certificat est celui d’OpenCTI.
+
+Dans `config.js`, mettre :
+
+```js
+window.OD_CONFIG = { mode: 'live', url: '' };   // url vide = même serveur que la page
+```
+
+Chaque utilisateur n’a plus qu’à coller son jeton dans **Réglages**.
+
+N’importe quel autre serveur web statique (Apache, Caddy, IIS…) convient de la même façon, tant que `/graphql` est joignable sur la même origine.
+
+#### Option B : le mini-serveur fourni
+
+Sur une machine qui a Node 18 ou plus et qui joint OpenCTI :
+
+```bash
+node tools/serve.js --target https://opencti.interne              # poste local : http://localhost:8080
+node tools/serve.js --target https://opencti.interne --host 0.0.0.0 --port 8080   # ouvert aux autres postes
+# --insecure si le certificat d’OpenCTI est auto-signé ; OPENCTI_URL=… marche aussi à la place de --target
+```
+
+Le serveur sert les fichiers et relaie `/graphql` vers l’instance : même origine, pas de CORS. Le jeton passe tel quel vers OpenCTI et n’est jamais écrit sur disque. Le serveur parle en HTTP : pour un usage partagé, préférez l’option A (HTTPS) ou placez-le derrière un proxy TLS.
+
+Dans **Réglages**, laisser l’URL vide (ou mettre `http://<serveur>:8080`).
+
+### 3. Régler la page
+
+Onglet **Réglages** :
+
+1. Mode « Instance OpenCTI ».
+2. URL de la plateforme, sans `/graphql`. Vide = le serveur qui sert la page.
+3. Jeton API (dans OpenCTI : Profil → Jeton d’API). Les droits de l’utilisateur s’appliquent : la page ne voit que ce que son jeton voit.
+4. « Tester la connexion ».
+
+« Mémoriser le jeton sur cet appareil » le garde dans le navigateur ; sinon il est oublié au rechargement de la page.
+
+`config.js` fixe les valeurs par défaut (`mode`, `url`, `strategy`, `pageSize`, `maxItems`) ; les choix faits dans Réglages par chaque utilisateur restent prioritaires.
+
+### 4. Où sont mes tableaux de bord ?
+
+Dans le **navigateur** de chaque utilisateur (`localStorage`), pas sur le serveur ni dans OpenCTI. Conséquences :
+
+- un autre navigateur ou un autre poste ne voit pas les mêmes tableaux ;
+- vider les données du site efface les tableaux ;
+- pour partager ou sauvegarder : menu ⋯ du tableau → **Exporter / importer** (un tableau ou tous, en JSON).
+
+Changer l’adresse de la page (autre serveur, autre port) revient à changer de stockage : exporter avant, importer après.
+
+### Mettre à jour
+
+Remplacer les fichiers par ceux de la nouvelle version, en gardant votre `config.js`. Les tableaux de bord stockés dans les navigateurs sont migrés automatiquement.
 
 ## Air-gap
 
-Le projet est fait pour tourner sur un réseau isolé. La page ne charge **aucune ressource externe** :
+Le projet est fait pour un réseau isolé. La page ne charge **aucune ressource externe** :
 
 - pas de CDN ;
 - polices IBM Plex dans `vendor/fonts` ;
-- graphql-js dans `vendor/` ;
-- fond de carte vectoriel dans `vendor/world-110m.js` (Natural Earth 1:110m, domaine public, projection précalculée) : les widgets carte n’ont besoin d’**aucun serveur de tuiles**.
+- graphql-js dans `vendor/` (utilisé uniquement par le mock) ;
+- fond de carte vectoriel dans `vendor/world-110m.js` (Natural Earth 1:110m, domaine public, projection Natural Earth précalculée avec d3-geo) : les widgets carte n’ont besoin d’**aucun serveur de tuiles**.
 
-Au moment de l’exécution, seuls deux appels réseau existent, tous deux vers l’instance OpenCTI :
-
-- les requêtes GraphQL ;
-- la table des relations `schemaRelationsTypesMapping`. Si elle est indisponible, la page utilise la copie embarquée `js/opencti-relations.js`.
-
-Pour déployer, il suffit de copier le dossier. `node_modules` n’est pas nécessaire : npm ne sert qu’aux tests et aux outils de génération. Deux façons de servir la page :
-
-- `node tools/serve.js` (Node seul, sans dépendance) ;
-- n’importe quel serveur web, par exemple derrière le même nginx qu’OpenCTI pour partager l’origine :
-
-```nginx
-location /opendashboard/ { alias /opt/opendashboard/; }
-# /graphql est déjà servi par OpenCTI sur la même origine
-```
-
-Avec cette configuration, mettre l’URL de la plateforme (ex. `https://opencti.interne`) dans les Réglages.
-
-## Démarrage
-
-### Avec le mock (aucune instance nécessaire)
-
-```bash
-node tools/serve.js          # puis ouvrir http://localhost:8080
-```
-
-Ouvrir `index.html` directement depuis le disque marche aussi. Le mock tourne entièrement dans la page, avec un jeu de données fictif d’une centaine d’entités et de rapports.
-
-### Avec une instance OpenCTI
-
-```bash
-node tools/serve.js --target https://opencti.exemple.fr   # --insecure si certificat auto-signé
-```
-
-Ensuite, dans **Réglages** :
-
-1. Choisir le mode « Instance OpenCTI ».
-2. Mettre l’URL `http://localhost:8080`.
-3. Coller votre jeton API (Profil → Jeton d’API).
-
-`tools/serve.js` relaie `/graphql` vers l’instance, donc la page et l’API partagent la même origine et aucune configuration CORS n’est nécessaire. Le jeton n’est transmis qu’à OpenCTI. La page ne le garde que si vous cochez « Mémoriser ».
-
-Si vous appelez l’instance directement, sans le relais, le navigateur exigera que l’instance renvoie les en-têtes CORS adéquats.
+À l’exécution, seuls deux appels réseau existent, tous deux vers OpenCTI : les requêtes GraphQL, et la table des relations `schemaRelationsTypesMapping` (si elle est indisponible, la copie embarquée `js/opencti-relations.js` prend le relais).
 
 ## Composer une requête
+
+Le **plan d’exécution** affiche chaque étape avec son nombre de résultats. Le **journal GraphQL** liste toutes les requêtes envoyées, pour les rejouer dans le playground d’OpenCTI.
+
 
 L’**explorateur** propose un constructeur visuel et l’édition directe du JSON. Briques disponibles :
 
@@ -92,13 +167,10 @@ Chaque condition accepte `"negate": true` (exclure). Exemple, la requête de l�
 
 ### Listes proposées par l’interface
 
-- **Relations** : la liste ne montre que les relations prévues par le schéma OpenCTI entre le type cherché et le type de la sous-requête, groupées par sens. Par exemple « mode opératoire —uses→ malware » ou « malware —authored-by→ mode opératoire ». La table vient de `schemaRelationsTypesMapping` sur l’instance, sinon de la copie embarquée générée depuis le code source 6.7.7 (`npm run build:world      # régénère vendor/world-110m.js (fond de carte)
-npm run build:relations`).
+- **Relations** : la liste ne montre que les relations prévues par le schéma OpenCTI entre le type cherché et le type de la sous-requête, groupées par sens. Par exemple « mode opératoire —uses→ malware » ou « malware —authored-by→ mode opératoire ». La table vient de `schemaRelationsTypesMapping` sur l’instance, sinon de la copie embarquée générée depuis le code source 6.7.7 (`npm run build:relations`).
 - **Libellés, marquages, auteurs** : les valeurs sont celles qui existent en base. Elles viennent de `labels`, `markingDefinitions` et `identities`, avec recherche, comme dans l’interface d’OpenCTI.
 - **Champs à vocabulaire** (type de rapport, motivation, type de malware…) : valeurs issues de `vocabularies(category)`.
 - **Nom / alias** avec « est » : recherche parmi les entités du type courant. Une saisie libre reste possible.
-
-Le **plan d’exécution** affiche chaque étape avec son nombre de résultats. Le **journal GraphQL** liste toutes les requêtes envoyées, copiables en JSON ou en `curl`, pour les rejouer dans le playground d’OpenCTI.
 
 ## Recherche
 
@@ -139,7 +211,7 @@ Chaque sélection de données est une requête en profondeur, modifiable dans l�
 
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
 
-La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais.
+La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
 
 ### Temporalité
 
@@ -162,6 +234,7 @@ Les tableaux sont gardés dans le navigateur (`localStorage`). Un tableau d’un
 
 ```
 index.html            page, styles
+config.js             réglages par défaut du déploiement
 js/engine.js          moteur : transport, compilation du DSL, exécution, agrégations
 js/ui.js              socle de l’interface : explorateur, journal, réglages, routage
 js/dash.js            tableaux de bord : gestion, mise en page, temporalité, éditeur de widget
@@ -171,25 +244,33 @@ js/charts.js          graphiques SVG sans dépendance (anneau, radar, treemap, c
 js/search.js          page Recherche et fiche entité
 js/main.js            démarrage
 js/examples.js        requêtes d’exemple et tableaux de bord par défaut
-js/phrase.js          traduction d’une requête en phrase française (articles, accords, verbes des relations, négations)
+js/phrase.js          traduction d’une requête en phrase française
 js/mock-server.js     mock GraphQL (sous-ensemble du schéma OpenCTI 6.7.7 + sémantique des filtres)
 js/mock-data.js       jeu de données fictif
 js/opencti-relations.js  table des relations OpenCTI 6.7.7 (générée, repli hors ligne)
-vendor/               graphql-js 16.9.0 (mock uniquement), polices IBM Plex (OFL), fond de carte (Natural Earth)
-tools/serve.js        serveur local + relais /graphql
-tests/                tests du moteur, des tableaux de bord, de la recherche, de la temporalité et des phrases (npm test)
+vendor/               graphql-js 16.9.0 (mock), polices IBM Plex (OFL), fond de carte (Natural Earth)
+tools/serve.js        mini-serveur + relais /graphql (production facultative)
+tools/                générateurs (artefact, vendor, polices, carte, relations, archive de release)
+tests/                tests du moteur, des tableaux de bord, de la recherche, de la temporalité et des phrases
 ```
 
 ## Développement
 
+Node 18 ou plus.
+
 ```bash
 npm install
-npm test                 # moteur + mock, avec les deux stratégies de relation
+npm test                 # moteur, widgets, recherche, temporalité, phrases (sur le mock)
+npm start                # = node tools/serve.js
+npm run package          # dist/opendashboard-<version>.zip et .tar.gz (archive de release)
 npm run build:artifact   # dist/artifact.html pour la publication en aperçu claude.ai
+npm run build:world      # régénère vendor/world-110m.js (fond de carte)
 npm run build:vendor     # régénère vendor/graphql-16.9.0.min.js
 npm run build:fonts      # régénère vendor/fonts
 npm run build:relations  # régénère js/opencti-relations.js depuis le code OpenCTI (accès GitHub requis)
 ```
+
+Publier une version : mettre à jour `version` dans `package.json` et `CHANGELOG.md`, `npm test`, `npm run package`, créer le tag `vX.Y.Z` et une release GitHub avec les deux archives.
 
 ## Points à valider sur une vraie instance
 
