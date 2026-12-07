@@ -51,6 +51,9 @@
     enum FilterMode { and or }
     enum FilterOperator { eq not_eq lt lte gt gte match wildcard contains not_contains ends_with not_ends_with starts_with not_starts_with script nil not_nil search within }
     enum OrderingMode { asc desc }
+    enum StixCoreObjectsOrdering { name entity_type created_at updated_at created modified published _score }
+    enum StatsOperation { count sum }
+    type Distribution { label: String! value: Int entity: StixObjectOrStixRelationshipOrCreator }
     input FilterGroup { mode: FilterMode! filters: [Filter!]! filterGroups: [FilterGroup!]! }
     input Filter { key: [String!]! values: [Any!]! operator: FilterOperator mode: FilterMode }
 
@@ -68,7 +71,7 @@
     interface StixDomainObject { ${COMMON} }
     interface Container { ${COMMON} ${OBJECTS_FIELD} }
     interface Identity { ${COMMON} name: String! description: String }
-    interface Location { ${COMMON} name: String! description: String }
+    interface Location { ${COMMON} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
     interface ThreatActor { ${COMMON} name: String! description: String aliases: [String] }
 
     type Report implements StixCoreObject & StixDomainObject & Container { ${COMMON} name: String! description: String report_types: [String] published: DateTime! ${OBJECTS_FIELD} }
@@ -80,7 +83,7 @@
     type Tool implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] tool_types: [String] }
     type AttackPattern implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] x_mitre_id: String }
     type Vulnerability implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String x_opencti_cvss_base_score: Float }
-    type Country implements StixCoreObject & StixDomainObject & Location { ${COMMON} name: String! description: String }
+    type Country implements StixCoreObject & StixDomainObject & Location { ${COMMON} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
     type Sector implements StixCoreObject & StixDomainObject & Identity { ${COMMON} name: String! description: String }
     type Organization implements StixCoreObject & StixDomainObject & Identity { ${COMMON} name: String! description: String }
 
@@ -124,7 +127,9 @@
     type Query {
       about: AppInfo
       stixCoreObject(id: String!): StixCoreObject
-      stixCoreObjects(${LIST_ARGS}, types: [String]): StixCoreObjectConnection
+      stixCoreObjects(${LIST_ARGS}, types: [String], orderBy: StixCoreObjectsOrdering): StixCoreObjectConnection
+      stixCoreObjectsDistribution(objectId: [String], relationship_type: [String], toTypes: [String], elementWithTargetTypes: [String], startDate: DateTime, endDate: DateTime, dateAttribute: String, operation: StatsOperation!, field: String!, order: String, limit: Int, types: [String], filters: FilterGroup, search: String): [Distribution]
+      bookmarks(first: Int, after: ID, types: [String], filters: FilterGroup): StixDomainObjectConnection
       stixDomainObjects(${LIST_ARGS}, types: [String]): StixDomainObjectConnection
       container(id: String): Container
       containers(${LIST_ARGS}, toStix: Boolean): ContainerConnection
@@ -253,7 +258,7 @@
     function matchSearch(o, search) {
       if (!search) return true;
       const s = search.toLowerCase();
-      return [o.name, o.description, ...(o.aliases || [])].some((v) => typeof v === 'string' && v.toLowerCase().includes(s));
+      return [o.name, o.description, ...(o.aliases || []), ...(o.x_opencti_aliases || [])].some((v) => typeof v === 'string' && v.toLowerCase().includes(s));
     }
 
     return { matchGroup, matchSearch };
@@ -314,8 +319,21 @@
       const tf = typeFilter(args.types);
       const bf = typeFilter(baseTypes);
       const list = db.entities.filter((o) => bf(o) && tf(o) && engine.matchSearch(o, args.search) && engine.matchGroup(o, args.filters));
-      list.sort((a, b) => (b.created_at || '').localeCompare(a.created_at || ''));
+      sortList(list, args);
       return paginate(list, args, view);
+    }
+
+    // Tri : orderBy/orderMode comme OpenCTI ; _score = pertinence (nom qui commence par la recherche d'abord).
+    function sortList(list, args) {
+      const by = args.orderBy || (args.search ? '_score' : 'created_at');
+      const dir = args.orderMode === 'asc' ? 1 : -1;
+      if (by === '_score') {
+        const s = (args.search || '').toLowerCase();
+        const score = (o) => { const n = (o.name || '').toLowerCase(); return n === s ? 3 : n.startsWith(s) ? 2 : n.includes(s) ? 1 : 0; };
+        list.sort((a, b) => score(b) - score(a) || (a.name || '').length - (b.name || '').length);
+      } else {
+        list.sort((a, b) => dir * String(a[by] ?? '').localeCompare(String(b[by] ?? ''), 'fr'));
+      }
     }
 
     function view(o) {
@@ -384,6 +402,21 @@
           ft(db.byId.get(rl.fromId)) && tt(db.byId.get(rl.toId)) &&
           engine.matchGroup(rl, args.filters));
         return paginate(list, args, relView);
+      },
+      stixCoreObjectsDistribution: (args) => {
+        const tf = typeFilter(args.types);
+        const list = db.entities.filter((o) => tf(o) && engine.matchSearch(o, args.search) && engine.matchGroup(o, args.filters));
+        const counts = new Map();
+        list.forEach((o) => {
+          const v = args.field === 'entity_type' ? [o.entity_type] : [].concat(o[args.field] ?? []);
+          v.forEach((k) => counts.set(String(k), (counts.get(String(k)) || 0) + 1));
+        });
+        return [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, args.limit || 10).map(([label, value]) => ({ label, value, entity: null }));
+      },
+      bookmarks: (args) => {
+        const tf = typeFilter(args.types);
+        const list = (data.bookmarks || []).map((id) => db.byId.get(id)).filter((o) => o && tf(o) && engine.matchGroup(o, args.filters));
+        return paginate(list, args, view);
       },
       labels: (args) => paginate(data.labels.filter((l) => engine.matchGroup(l, args.filters) &&
         (!args.search || l.value.toLowerCase().includes(args.search.toLowerCase()))), args, view),

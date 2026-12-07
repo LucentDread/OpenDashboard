@@ -276,6 +276,29 @@
       context: 'suspicious-activity', objects: ids('QuartzLoader', 'MistDrop', 'Hollow Reed', 'Ashen Wren'), createdBy: A['SOC interne (mock)'],
     });
 
+    // Extension géographique (générateur séparé : le scénario ci-dessus reste identique).
+    // Les pays OpenCTI portent leurs codes ISO dans x_opencti_aliases : c'est ce que la carte utilise.
+    const ISO = {
+      'France': ['FRA', 'FR'], 'Allemagne': ['DEU', 'DE'], 'Ukraine': ['UKR', 'UA'], 'Japon': ['JPN', 'JP'],
+      'Brésil': ['BRA', 'BR'], 'États-Unis': ['USA', 'US'], 'Inde': ['IND', 'IN'], 'Canada': ['CAN', 'CA'],
+    };
+    countries.forEach((c) => { c.x_opencti_aliases = ISO[c.name]; });
+    const r2 = rng(424242);
+    const pick2 = (arr) => arr[Math.floor(r2() * arr.length)];
+    const moreCountries = [
+      ['Royaume-Uni', 'GBR', 'GB'], ['Pologne', 'POL', 'PL'], ['Italie', 'ITA', 'IT'], ['Espagne', 'ESP', 'ES'],
+      ['Corée du Sud', 'KOR', 'KR'], ['Australie', 'AUS', 'AU'], ['Arabie saoudite', 'SAU', 'SA'], ['Mexique', 'MEX', 'MX'],
+      ['Afrique du Sud', 'ZAF', 'ZA'], ['Norvège', 'NOR', 'NO'], ['Taïwan', 'TWN', 'TW'], ['Égypte', 'EGY', 'EG'],
+    ].map(([n, a3, a2]) => add('Country', n, { x_opencti_aliases: [a3, a2], markings: [M['TLP:CLEAR']], confidence: 100 }));
+    const allCountries = [...countries, ...moreCountries];
+    intrusionSets.forEach((is) => {
+      const n = 1 + Math.floor(r2() * 4);
+      for (let i = 0; i < n; i++) rel('targets', is, pick2(allCountries));
+    });
+    campaigns.forEach((c) => { rel('targets', c, pick2(allCountries)); rel('targets', c, pick2(sectors)); });
+    // Favoris (bookmarks OpenCTI) de l'utilisateur fictif
+    const bookmarks = ['QuartzLoader', 'Crimson Heron', 'Tidal Fox', 'CinderLock', 'Silent Quarry'].map((n) => byName[n].id);
+
     // Vocabulaires (listes ouvertes OpenCTI) : valeurs par défaut + valeurs utilisées dans le jeu.
     const VOCAB = {
       report_types_ov: ['threat-report', 'internal-report', 'malware-analysis', 'attack-pattern', 'campaign', 'indicator', 'threat-actor', 'vulnerability'],
@@ -303,7 +326,7 @@
       usages: usages[`${category}|${name}`] || 0, aliases: [], builtIn: true, order,
     })));
 
-    return { entities, relationships, labels, markings, vocabularies, parents: PARENTS };
+    return { entities, relationships, labels, markings, vocabularies, bookmarks, parents: PARENTS };
   }
 
   OD.mockData = { build };

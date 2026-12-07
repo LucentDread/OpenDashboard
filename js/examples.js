@@ -1,5 +1,5 @@
 /*
- * OpenDashboard — requêtes d'exemple et tableau de bord par défaut.
+ * OpenDashboard — requêtes d'exemple et tableaux de bord par défaut.
  * Les noms (QuartzLoader, CinderLock…) correspondent au jeu de données du mock.
  */
 (function (root) {
@@ -104,21 +104,87 @@
 
   const byId = Object.fromEntries(examples.map((e) => [e.id, e]));
 
-  const defaultDashboard = {
-    version: 2,
-    title: 'Suivi QuartzLoader',
-    widgets: [
-      { id: 'w1', title: 'MOA confirmés (rapports + relations)', view: 'number', query: byId['moa-quartzloader'].query, size: 's' },
-      { id: 'w2', title: 'MOA sans rapport', view: 'number', query: byId['moa-not-in-reports'].query, size: 's' },
-      { id: 'w3', title: 'Rapports Énergie 2026', view: 'number', query: byId['reports-energy-2026'].query, size: 's' },
-      { id: 'w4', title: 'MOA liés à QuartzLoader et cités dans les rapports', view: 'table', query: byId['moa-quartzloader'].query, size: 'l' },
-      { id: 'w5', title: "Rapports d'espionnage par mois de publication", view: 'timeline', dateField: 'published', query: byId['reports-espionnage'].query, size: 'm' },
-      { id: 'w6', title: 'Malwares des MOA ransomware, par libellé', view: 'bars', groupBy: 'label', query: byId['malware-ransomware-moa'].query, size: 'm' },
-      { id: 'w7', title: 'Techniques des MOA cités en TLP:RED', view: 'table', query: byId['ttp-tlp-red'].query, size: 'm' },
-      { id: 'w8', title: 'Rapports 2026 « Énergie » par auteur', view: 'bars', groupBy: 'author', query: byId['reports-energy-2026'].query, size: 'm' },
+  // Tableaux de bord par défaut. Modèle d'un widget :
+  //   { id, type, title, layout: { w: 1..12 colonnes, h: lignes de 72 px },
+  //     dataSelection: [{ label, query }], params: { … selon le type } }
+  const W = (id, type, title, w, h, dataSelection = [], params = {}) => ({ id, type, title, layout: { w, h }, dataSelection, params });
+  const sel = (query, label = '') => ({ label, query });
+  const Q = byId;
+  const reports = (where) => ({ type: 'Report', ...(where ? { where } : {}) });
+  const IS = { type: 'Intrusion-Set' };
+  const isTargeting = { attribute: 'related', related: { relationship: ['targets'], direction: 'out', targetType: 'Country' } };
+
+  const defaultDashboards = {
+    version: 3,
+    activeId: 'd-quartz',
+    items: [
+      {
+        id: 'd-quartz',
+        title: 'Suivi QuartzLoader',
+        description: 'Requêtes en profondeur autour du loader QuartzLoader.',
+        period: { preset: 'all' },
+        widgets: [
+          W('w1', 'number', 'MOA confirmés (rapports + relations)', 3, 3, [sel(Q['moa-quartzloader'].query)]),
+          W('w2', 'number', 'MOA sans rapport', 3, 3, [sel(Q['moa-not-in-reports'].query)]),
+          W('w3', 'number', 'Rapports Énergie 2026', 3, 3, [sel(Q['reports-energy-2026'].query)], { dateField: 'published' }),
+          W('w9', 'attribute', 'Fiche QuartzLoader', 3, 3, [sel({ type: 'Malware', where: { field: 'name', op: 'eq', value: 'QuartzLoader' } })], { attributes: ['aliases', 'malware_types', 'created'] }),
+          W('w4', 'list', 'MOA liés à QuartzLoader et cités dans les rapports', 12, 4, [sel(Q['moa-quartzloader'].query)]),
+          W('w5', 'vertical-bar', "Rapports d'espionnage par mois de publication", 6, 4, [sel(Q['reports-espionnage'].query, 'Rapports')], { dateField: 'published', interval: 'month' }),
+          W('w6', 'horizontal-bar', 'Malwares des MOA ransomware, par libellé', 6, 4, [sel(Q['malware-ransomware-moa'].query, 'Malwares')], { attribute: 'label' }),
+          W('w7', 'list', 'Techniques des MOA cités en TLP:RED', 6, 4, [sel(Q['ttp-tlp-red'].query)]),
+          W('w8', 'donut', 'Rapports 2026 « Énergie » par auteur', 6, 4, [sel(Q['reports-energy-2026'].query)], { attribute: 'author' }),
+        ],
+      },
+      {
+        id: 'd-panorama',
+        title: 'Panorama de la menace',
+        description: 'Un exemple de chaque type de widget proposé par OpenCTI.',
+        period: { preset: 'all' },
+        widgets: [
+          W('p1', 'text', 'À propos', 4, 3, [], { text: '## Panorama de la menace\n\nCe tableau montre **chaque type de widget** d’OpenCTI, alimenté par des requêtes en profondeur.\n\n- passez en *mode mise en page* pour déplacer ou redimensionner\n- cliquez une entité pour ouvrir sa fiche' }),
+          W('p2', 'number', 'Modes opératoires', 2, 3, [sel(IS)]),
+          W('p3', 'number', 'Rapports', 2, 3, [sel(reports())], { dateField: 'published' }),
+          W('p4', 'bookmark', 'Mes favoris', 4, 3, [sel({ type: 'Stix-Domain-Object' })]),
+          W('p5', 'map', 'Pays ciblés par les modes opératoires', 8, 6, [sel(IS, 'MOA')], isTargeting),
+          W('p6', 'distribution-list', 'Pays les plus ciblés', 4, 6, [sel(IS, 'MOA')], isTargeting),
+          W('p7', 'vertical-bar', 'Rapports publiés par mois et par thème', 8, 5, [
+            sel(reports({ label: ['ransomware'] }), 'Ransomware'),
+            sel(reports({ label: ['espionnage'] }), 'Espionnage'),
+            sel(reports({ label: ['phishing'] }), 'Hameçonnage'),
+          ], { dateField: 'published', interval: 'quarter', stacked: true, legend: true }),
+          W('p8', 'donut', 'MOA par motivation', 4, 5, [sel(IS)], { attribute: 'motivation' }),
+          W('p9', 'line', 'Rapports TLP:RED et TLP:AMBER', 6, 4, [
+            sel(reports({ marking: ['TLP:RED'] }), 'TLP:RED'),
+            sel(reports({ marking: ['TLP:AMBER'] }), 'TLP:AMBER'),
+          ], { dateField: 'published', interval: 'quarter', legend: true }),
+          W('p10', 'area', 'Rapports par auteur', 6, 4, [
+            sel(reports({ author: ['CERT-Lumen'] }), 'CERT-Lumen'),
+            sel(reports({ author: ['Halcyon Threat Intel'] }), 'Halcyon'),
+          ], { dateField: 'published', interval: 'quarter', stacked: true, legend: true }),
+          W('p11', 'heatmap', 'Activité par libellé (rapports)', 12, 4, [
+            sel(reports({ label: ['ransomware'] }), 'ransomware'),
+            sel(reports({ label: ['espionnage'] }), 'espionnage'),
+            sel(reports({ label: ['phishing'] }), 'phishing'),
+            sel(reports({ label: ['financier'] }), 'financier'),
+            sel(reports({ label: ['infra-critique'] }), 'infra-critique'),
+          ], { dateField: 'published', interval: 'month' }),
+          W('p12', 'horizontal-bar', 'Secteurs ciblés : espionnage vs gain financier', 6, 5, [
+            sel({ type: 'Intrusion-Set', where: { field: 'primary_motivation', op: 'eq', value: 'espionage' } }, 'Espionnage'),
+            sel({ type: 'Intrusion-Set', where: { field: 'primary_motivation', op: 'eq', value: 'financial-gain' } }, 'Gain financier'),
+          ], { attribute: 'related', related: { relationship: ['targets'], direction: 'out', targetType: 'Sector' } }),
+          W('p13', 'radar', 'Techniques utilisées par les MOA', 6, 5, [sel(IS)],
+            { attribute: 'related', related: { relationship: ['uses'], direction: 'out', targetType: 'Attack-Pattern' } }),
+          W('p14', 'polar-area', 'Malwares par type', 4, 5, [sel({ type: 'Malware' })], { attribute: 'malware_types' }),
+          W('p15', 'tree', 'Rapports par libellé', 4, 5, [sel(reports())], { attribute: 'label', distributed: true }),
+          W('p16', 'wordcloud', 'Techniques des malwares', 4, 5, [sel({ type: 'Malware' })],
+            { attribute: 'related', related: { relationship: ['uses'], direction: 'out', targetType: 'Attack-Pattern' } }),
+          W('p17', 'timeline', 'Chronologie des rapports TLP:RED', 6, 5, [sel(reports({ marking: ['TLP:RED'] }))], { dateField: 'published' }),
+          W('p18', 'list', 'Derniers rapports', 6, 5, [sel(reports())], { dateField: 'published' }),
+        ],
+      },
     ],
   };
 
   OD.examples = examples;
-  OD.defaultDashboard = defaultDashboard;
+  OD.defaultDashboards = defaultDashboards;
 })(typeof window !== 'undefined' ? window : globalThis);

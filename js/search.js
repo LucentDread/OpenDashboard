@@ -1,0 +1,218 @@
+/*
+ * OpenDashboard — page Recherche : recherche plein texte dans OpenCTI, facettes
+ * par type (stixCoreObjectsDistribution), filtres (libellés, marquages, auteurs,
+ * date), tri, pagination par curseur, et fiche détaillée de l'entité
+ * (relations, conteneurs) avec rebonds vers l'explorateur.
+ */
+(function (root) {
+  'use strict';
+  const OD = (root.OD = root.OD || {});
+  let app, h, $;
+  const st = {
+    q: '', type: null, sort: '_score', labels: [], markings: [], authors: [], since: '',
+    items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
+  };
+  const SORTS = [['_score', 'Pertinence'], ['created_at:desc', 'Ajout le plus récent'], ['created:desc', 'Création (récent → ancien)'], ['name:asc', 'Nom (A → Z)'], ['modified:desc', 'Modifié récemment']];
+
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+  function mark(text, q) {
+    const t = esc(text);
+    if (!q) return t;
+    const words = q.split(/\s+/).filter((w) => w.length > 1).map((w) => esc(w).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+    return words.length ? t.replace(new RegExp(`(${words.join('|')})`, 'gi'), '<mark>$1</mark>') : t;
+  }
+  function snippet(desc, q, n = 180) {
+    if (!desc) return '';
+    const i = q ? desc.toLowerCase().indexOf(q.toLowerCase().split(/\s+/)[0]) : -1;
+    const start = i > 60 ? i - 60 : 0;
+    const s = desc.slice(start, start + n);
+    return `${start ? '… ' : ''}${s}${start + n < desc.length ? ' …' : ''}`;
+  }
+  const html = (s) => { const span = document.createElement('span'); span.innerHTML = s; return span; };
+
+  // Conditions DSL → FilterGroup OpenCTI (libellés/marquages/auteurs résolus en ids par le moteur)
+  async function filters() {
+    const conds = [];
+    if (st.labels.length) conds.push({ label: st.labels });
+    if (st.markings.length) conds.push({ marking: st.markings });
+    if (st.authors.length) conds.push({ author: st.authors });
+    if (st.since) conds.push({ field: 'created', op: 'gte', value: `${st.since}T00:00:00.000Z` });
+    if (!conds.length) return null;
+    return app.engine.compileWhere({ all: conds }, app.engine.newCtx(), []);
+  }
+
+  async function run({ more = false } = {}) {
+    const seq = ++st.seq;
+    st.ran = true;
+    const list = $('#s-results');
+    if (!more) { list.replaceChildren(h('div', { class: 'loading', style: 'padding:14px' }, 'Recherche…')); st.items = []; st.cursor = null; }
+    $('#s-error').hidden = true;
+    try {
+      await app.ensureReady();
+      const f = await filters();
+      const [orderBy, orderMode] = st.sort.split(':');
+      const [page, facets] = await Promise.all([
+        app.engine.search({ search: st.q, types: st.type ? [st.type] : null, filters: f, orderBy: orderBy === '_score' && !st.q ? 'created_at' : orderBy, orderMode: orderMode || 'desc', first: 25, after: more ? st.cursor : null }),
+        more ? null : app.engine.searchFacets({ search: st.q, filters: f }).catch(() => null),
+      ]);
+      if (seq !== st.seq) return;
+      st.items.push(...page.edges.map((e) => e.node));
+      st.cursor = page.pageInfo.hasNextPage ? page.pageInfo.endCursor : null;
+      st.total = page.pageInfo.globalCount;
+      if (facets) st.facets = facets;
+      renderResults();
+      renderFacets();
+    } catch (e) {
+      if (seq !== st.seq) return;
+      $('#s-error').hidden = false;
+      $('#s-error').textContent = `Recherche impossible : ${e.message}`;
+      list.replaceChildren();
+    }
+  }
+
+  function renderFacets() {
+    const all = st.facets.reduce((s, f) => s + f.count, 0);
+    const chip = (key, label, n) => h('button', { type: 'button', class: 'facet', 'aria-pressed': String(st.type === key),
+      onclick: () => { st.type = key; run(); } }, label, h('b', {}, n.toLocaleString('fr-FR')));
+    $('#s-facets').replaceChildren(
+      chip(null, 'Tout', all),
+      ...st.facets.map((f) => chip(f.key, app.noun(f.key, f.count).replace(/^./, (c) => c.toUpperCase()), f.count)));
+  }
+
+  function renderResults() {
+    const list = $('#s-results');
+    $('#s-count').textContent = st.total ? `${st.total.toLocaleString('fr-FR')} résultat${st.total > 1 ? 's' : ''}` : '';
+    if (!st.items.length) {
+      list.replaceChildren(h('div', { class: 'empty' }, st.q ? `Aucun résultat pour « ${st.q} ».` : 'Aucune entité ne correspond aux filtres.'));
+      return;
+    }
+    list.replaceChildren(...st.items.map((n) => {
+      const name = n.name || n.representative?.main || n.id;
+      const desc = n.description || n.representative?.secondary;
+      const item = h('button', { type: 'button', class: `s-item${n.id === st.entityId ? ' on' : ''}`, 'data-id': n.id, onclick: () => openEntity(n.id, { push: true }) },
+        h('span', { class: 's-top' }, h('span', { class: 'etype' }, n.entity_type), h('span', { class: 's-name' }, html(mark(name, st.q))),
+          h('span', { class: 's-date' }, app.fmtDate(n.published || n.created || n.created_at))),
+        (n.aliases || []).length ? h('span', { class: 's-alias' }, html(mark(n.aliases.join(', '), st.q))) : null,
+        desc && desc !== name ? h('span', { class: 's-desc' }, html(mark(snippet(desc, st.q), st.q))) : null,
+        h('span', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip),
+          (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value)),
+          n.createdBy ? h('span', { class: 'chip ghost' }, n.createdBy.name) : null));
+      return item;
+    }));
+    if (st.cursor) list.append(h('button', { type: 'button', class: 'btn s-more', onclick: (e) => { e.target.disabled = true; e.target.textContent = 'Chargement…'; run({ more: true }); } }, `Afficher plus (${st.items.length} / ${st.total})`));
+  }
+
+  // ---------------------------------------------------------------------------
+  // Fiche entité
+  // ---------------------------------------------------------------------------
+  async function openEntity(id, { push = false } = {}) {
+    if (push || !location.hash.startsWith('#recherche')) { app.go(`recherche/${encodeURIComponent(id)}`); return; }
+    st.entityId = id;
+    document.querySelectorAll('.s-item').forEach((n) => n.classList.toggle('on', n.dataset.id === id));
+    const box = $('#s-detail');
+    box.hidden = false;
+    $('#s-layout').classList.add('has-detail');
+    box.replaceChildren(h('div', { class: 'loading', style: 'padding:14px' }, 'Chargement de la fiche…'));
+    if (window.matchMedia('(max-width: 960px)').matches) box.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    try {
+      await app.ensureReady();
+      const d = await app.engine.entityDetail(id);
+      if (st.entityId !== id) return;
+      box.replaceChildren(detail(d));
+    } catch (e) {
+      box.replaceChildren(h('div', { class: 'err-box', style: 'margin:14px' }, `Fiche indisponible : ${e.message}`));
+    }
+  }
+
+  function detail({ entity: n, relationships, relCount, containers, containerCount }) {
+    if (!n) return h('div', { class: 'empty' }, 'Entité introuvable.');
+    const name = n.name || n.representative?.main;
+    const ref = { type: n.entity_type, where: { field: 'name', op: 'eq', value: name } };
+    const field = (label, value) => (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length) ? null : [h('dt', {}, label), h('dd', {}, value)]);
+    // relations groupées par type et par sens
+    const groups = new Map();
+    relationships.forEach((r) => {
+      if (!r.from || !r.to) return;
+      const out = r.from.id === n.id;
+      const other = out ? r.to : r.from;
+      const k = `${r.relationship_type}|${out ? 'out' : 'in'}`;
+      if (!groups.has(k)) groups.set(k, { type: r.relationship_type, out, list: [] });
+      groups.get(k).list.push(other);
+    });
+    const rels = [...groups.values()].sort((a, b) => b.list.length - a.list.length);
+    const ent = (o) => h('button', { type: 'button', class: 'ent', onclick: () => openEntity(o.id, { push: true }) }, o.representative?.main || o.id, h('small', {}, o.entity_type));
+    const live = app.settings.mode === 'live' && app.settings.url;
+    return h('div', { class: 'detail' },
+      h('div', { class: 'd-head' },
+        h('div', {}, h('span', { class: 'etype' }, n.entity_type), h('h3', {}, name)),
+        h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Fermer la fiche', onclick: closeDetail }, '✕')),
+      h('div', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value))),
+      n.description ? h('p', { class: 'd-desc' }, n.description) : null,
+      h('dl', { class: 'd-fields' },
+        field('Alias', (n.aliases || n.x_opencti_aliases || []).join(', ')),
+        field('Auteur', n.createdBy?.name),
+        field('Publié le', n.published && app.fmtDate(n.published)),
+        field('Créé le', app.fmtDate(n.created || n.created_at)),
+        field('Confiance', n.confidence),
+        field('Types', [...(n.report_types || []), ...(n.malware_types || []), ...(n.tool_types || []), ...(n.threat_actor_types || [])].join(', ')),
+        field('Motivation', n.primary_motivation),
+        field('ID MITRE', n.x_mitre_id),
+        field('Identifiant', h('code', {}, n.standard_id || n.id))),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn small', onclick: () => app.exploreQuery({ type: 'Stix-Domain-Object', where: { relatedTo: ref } }) }, 'Entités liées dans l’explorateur'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => app.exploreQuery({ type: 'Report', where: { contains: ref } }) }, 'Rapports qui la contiennent'),
+        live ? h('a', { class: 'btn small ghost', href: `${app.settings.url.replace(/\/+$/, '')}/dashboard/id/${n.id}`, target: '_blank', rel: 'noopener' }, 'Ouvrir dans OpenCTI ↗') : null),
+      h('h4', {}, `Relations (${relCount})`),
+      rels.length ? h('div', { class: 'd-rels' }, rels.map((g) => h('div', { class: 'd-rel' },
+        h('div', { class: 'd-rel-h' }, g.out ? `${name} — ${g.type} → …` : `… — ${g.type} → ${name}`, h('b', {}, g.list.length)),
+        h('div', { class: 'ents' }, g.list.slice(0, 30).map(ent), g.list.length > 30 ? h('span', { class: 'muted' }, `+ ${g.list.length - 30}`) : null))))
+        : h('p', { class: 'muted' }, 'Aucune relation.'),
+      relCount > relationships.length ? h('p', { class: 'muted' }, `${relationships.length} premières relations affichées.`) : null,
+      h('h4', {}, `Contenue dans (${containerCount})`),
+      containers.length ? h('ul', { class: 'd-conts' }, containers.map((c) => h('li', {},
+        h('button', { type: 'button', class: 'ent', onclick: () => openEntity(c.id, { push: true }) }, c.representative?.main, h('small', {}, c.entity_type)),
+        h('span', { class: 'd-date' }, app.fmtDate(c.published || c.created)),
+        (c.objectMarking || []).map(app.tlpChip))))
+        : h('p', { class: 'muted' }, 'Dans aucun conteneur.'));
+  }
+
+  function closeDetail() {
+    st.entityId = null;
+    $('#s-detail').hidden = true;
+    $('#s-layout').classList.remove('has-detail');
+    document.querySelectorAll('.s-item.on').forEach((n) => n.classList.remove('on'));
+    if (location.hash !== '#recherche') history.replaceState(null, '', '#recherche');
+  }
+
+  function show(arg) {
+    if (!st.ran) run();
+    if (arg) openEntity(arg);
+    else if (st.entityId) closeDetail();
+    setTimeout(() => { if (!arg && !window.matchMedia('(pointer: coarse)').matches) $('#s-q').focus(); }, 0);
+  }
+
+  function init(a) {
+    app = a; ({ h, $ } = a);
+    $('#s-sort').replaceChildren(...SORTS.map(([v, l]) => h('option', { value: v }, l)));
+    let timer;
+    $('#s-q').addEventListener('input', (e) => { st.q = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(() => { st.type = null; run(); }, 350); });
+    $('#s-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); st.q = $('#s-q').value.trim(); st.type = null; run(); });
+    $('#s-sort').addEventListener('change', (e) => { st.sort = e.target.value; run(); });
+    $('#s-since').addEventListener('change', (e) => { st.since = e.target.value; run(); });
+    const pk = (key, kind, ph) => app.picker({ values: [], placeholder: ph, preload: true, load: (q) => app.engine.suggest(kind, { search: q }), onChange: (v) => { st[key] = v; run(); } });
+    $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
+    $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
+    $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
+    $('#s-reset').addEventListener('click', () => {
+      Object.assign(st, { q: '', type: null, labels: [], markings: [], authors: [], since: '' });
+      $('#s-q').value = ''; $('#s-since').value = '';
+      ['#s-labels', '#s-markings', '#s-authors'].forEach((s) => $(s).replaceChildren());
+      $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
+      $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
+      $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
+      run();
+    });
+  }
+
+  OD.search = { init, show, openEntity, run };
+})(typeof window !== 'undefined' ? window : globalThis);

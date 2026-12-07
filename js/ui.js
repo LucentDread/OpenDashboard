@@ -1,7 +1,7 @@
 /*
- * OpenDashboard — interface : constructeur de requêtes, tableau de bord,
- * journal GraphQL et réglages. Aucune dépendance hormis graphql-js, chargé
- * à la demande depuis jsDelivr pour le mock uniquement.
+ * OpenDashboard — socle de l'interface : constructeur de requêtes (explorateur),
+ * journal GraphQL, réglages et routage. Les tableaux de bord (js/dash.js) et la
+ * recherche (js/search.js) s'appuient sur OD.app. graphql-js (vendor/) ne sert qu'au mock.
  */
 (function () {
   'use strict';
@@ -188,12 +188,16 @@
   // ---------------------------------------------------------------------------
   // Routage par onglets
   // ---------------------------------------------------------------------------
-  const TABS = ['tableau', 'explorateur', 'journal', 'reglages'];
+  const TABS = ['tableau', 'recherche', 'explorateur', 'journal', 'reglages'];
   function route() {
-    const tab = TABS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'tableau';
+    const [head, ...rest] = location.hash.slice(1).split('/');
+    const tab = TABS.includes(head) ? head : 'tableau';
+    const arg = rest.length ? decodeURIComponent(rest.join('/')) : null;
     $$('[data-view]').forEach((s) => { s.hidden = s.dataset.view !== tab; });
     $$('.tabs a').forEach((a) => { if (a.dataset.tab === tab) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
     if (tab === 'journal') renderLog();
+    if (tab === 'tableau') OD.dash.show(arg);
+    if (tab === 'recherche') OD.search.show(arg);
   }
   function go(tab) { if (location.hash !== `#${tab}`) location.hash = tab; else route(); window.scrollTo({ top: 0 }); }
 
@@ -202,7 +206,6 @@
   // ---------------------------------------------------------------------------
   let draft = null;       // requête en cours d'édition (DSL)
   let lastRun = null;     // dernier résultat de l'explorateur
-  let editingWidget = null;
 
   const isGroup = (c) => c && (Array.isArray(c.all) || Array.isArray(c.any));
   function normalize(q) {
@@ -635,179 +638,7 @@
     return wrap;
   }
 
-  // ---------------------------------------------------------------------------
-  // Tableau de bord
-  // ---------------------------------------------------------------------------
-  let dashboard = store.get('od.dashboard', null);
-  // Un tableau de bord d'une version antérieure du POC est remplacé par le nouveau tableau par défaut.
-  if (!dashboard || !Array.isArray(dashboard.widgets) || (dashboard.version || 1) < OD.defaultDashboard.version) dashboard = clone(OD.defaultDashboard);
-  const saveDashboard = () => store.set('od.dashboard', dashboard);
-
-  function renderDashboard() {
-    $('#dash-title').textContent = dashboard.title || 'Tableau de bord';
-    const grid = $('#dash-grid');
-    if (!dashboard.widgets.length) {
-      grid.replaceChildren(h('div', { class: 'panel', style: 'grid-column:span 12' }, h('div', { class: 'empty' },
-        'Aucun widget. Composez une requête dans l’explorateur puis « Enregistrer comme widget ».')));
-      return;
-    }
-    grid.replaceChildren(...dashboard.widgets.map(widgetCard));
-    dashboard.widgets.forEach(runWidget);
-  }
-
-  function widgetCard(w) {
-    let confirmDel = false;
-    const del = h('button', { type: 'button', class: 'btn small ghost danger', onclick: () => {
-      if (!confirmDel) { confirmDel = true; del.textContent = 'Confirmer ?'; setTimeout(() => { confirmDel = false; del.textContent = 'Supprimer'; }, 3000); return; }
-      dashboard.widgets = dashboard.widgets.filter((x) => x.id !== w.id); saveDashboard(); renderDashboard(); toast('Widget supprimé');
-    } }, 'Supprimer');
-    return h('article', { class: `panel w ${w.size || 'm'}`, id: `w-${w.id}` },
-      h('div', { class: 'panel-head' },
-        h('h3', {}, w.title),
-        h('div', { class: 'btn-row', style: 'gap:2px' },
-          h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Rafraîchir', title: 'Rafraîchir', onclick: () => runWidget(w) }, '↻'),
-          h('button', { type: 'button', class: 'btn small ghost', onclick: () => editWidget(w) }, 'Modifier'),
-          del)),
-      h('div', { class: 'panel-body' }, h('div', { class: 'loading' }, 'Chargement…')),
-      h('div', { class: 'w-meta' }, h('span', { class: 'q', html: null }, '')));
-  }
-
-  async function runWidget(w) {
-    const card = $(`#w-${w.id}`);
-    if (!card) return;
-    const body = $('.panel-body', card);
-    const meta = $('.w-meta', card);
-    body.replaceChildren(h('div', { class: 'loading' }, 'Exécution…'));
-    try {
-      await ensureReady();
-      const res = await engine.run(w.query);
-      body.replaceChildren(renderWidgetView(w, res.items));
-      meta.replaceChildren(h('span', {}, `${res.stats.requests} requêtes · ${res.stats.ms} ms`), h('span', { class: 'q' }, `· ${stripTags(phrase(w.query))}`));
-    } catch (e) {
-      body.replaceChildren(h('div', { class: 'err-box' }, `Échec : ${e.message}`));
-    }
-  }
   const stripTags = (s) => { const d = document.createElement('div'); d.innerHTML = s; return d.textContent; };
-
-  function renderWidgetView(w, items) {
-    if (w.view === 'number') {
-      const t = asList(w.query.type)[0];
-      return h('div', {},
-        h('div', { class: 'big' }, items.length.toLocaleString('fr-FR')),
-        h('div', { class: 'big-sub' }, noun(t, items.length)),
-        items.length ? h('div', { class: 'big-names' }, items.slice(0, 5).map((n) => n.name || n.representative?.main).join(' · ') + (items.length > 5 ? ' …' : '')) : null);
-    }
-    if (w.view === 'table') return h('div', { class: 'table-wrap', style: 'margin:-14px' }, resultsTable(items, 8, w.size !== 'l'));
-    if (w.view === 'bars') return barsView(OD.agg.groupBy(items, w.groupBy || 'entity_type'), items.length);
-    if (w.view === 'timeline') return timelineView(OD.agg.timeline(items, w.dateField || 'created'), w.dateField || 'created');
-    return h('div', {}, `Vue inconnue : ${w.view}`);
-  }
-
-  function barsView(groups, total) {
-    if (!groups.length) return h('div', { class: 'empty' }, 'Aucune donnée.');
-    const top = groups.slice(0, 9);
-    const rest = groups.slice(9).reduce((s, g) => s + g.count, 0);
-    if (rest) top.push({ key: 'Autres', count: rest });
-    const max = Math.max(...top.map((g) => g.count));
-    return h('div', { class: 'bars' }, top.map((g) => {
-      const row = h('div', { class: 'bar' },
-        h('span', { class: 'lbl', title: g.key }, g.key),
-        h('span', { class: 'track' }, h('span', { class: 'fill', style: `width:${(g.count / max) * 100}%` })),
-        h('span', { class: 'v' }, g.count));
-      bindTip(row, () => `<b>${esc(g.key)}</b> : ${g.count} sur ${total} (${Math.round((g.count / total) * 100)} %)`);
-      return row;
-    }));
-  }
-
-  function niceMax(v) {
-    if (v <= 4) return Math.max(1, v);
-    const p = 10 ** Math.floor(Math.log10(v));
-    const n = v / p;
-    return (n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10) * p;
-  }
-
-  function timelineView(series, field) {
-    if (!series.length) return h('div', { class: 'empty' }, 'Aucune date disponible.');
-    const W = 560, H = 190, padL = 28, padB = 22, padT = 8, padR = 4;
-    const max = niceMax(Math.max(...series.map((d) => d.count)));
-    const ticks = max <= 4 ? Array.from({ length: max + 1 }, (_, i) => i) : [0, max / 2, max];
-    const iw = W - padL - padR, ih = H - padT - padB;
-    const bw = iw / series.length;
-    const gap = Math.min(2, bw * 0.25);
-    const y = (v) => padT + ih - (v / max) * ih;
-    const ns = 'http://www.w3.org/2000/svg';
-    const svg = document.createElementNS(ns, 'svg');
-    svg.setAttribute('viewBox', `0 0 ${W} ${H}`);
-    svg.setAttribute('role', 'img');
-    svg.setAttribute('aria-label', `Nombre par mois (${OD.agg.DATE_FIELDS[field] || field})`);
-    const add = (tag, attrs, text) => { const e = document.createElementNS(ns, tag); Object.entries(attrs).forEach(([k, v]) => e.setAttribute(k, v)); if (text !== undefined) e.textContent = text; svg.append(e); return e; };
-    ticks.forEach((t) => {
-      add('line', { class: 'grid-l', x1: padL, x2: W - padR, y1: y(t), y2: y(t) });
-      add('text', { class: 'axis-t', x: padL - 6, y: y(t) + 3.5, 'text-anchor': 'end' }, t);
-    });
-    const every = Math.ceil(series.length / 8);
-    const MONTHS = ['janv.', 'févr.', 'mars', 'avr.', 'mai', 'juin', 'juil.', 'août', 'sept.', 'oct.', 'nov.', 'déc.'];
-    const label = (k) => { const [yy, mm] = k.split('-'); return mm ? `${MONTHS[Number(mm) - 1]} ${yy.slice(2)}` : yy; };
-    series.forEach((d, i) => {
-      const x = padL + i * bw;
-      const hgt = Math.max(d.count ? 2 : 0, padT + ih - y(d.count));
-      const w = Math.max(1, bw - gap);
-      const r = Math.min(4, w / 2, hgt);
-      const top = padT + ih - hgt;
-      // Colonne à coins supérieurs arrondis, ancrée sur la ligne de base
-      if (hgt > 0) add('path', { class: 'col', d: `M${x},${padT + ih} V${top + r} Q${x},${top} ${x + r},${top} H${x + w - r} Q${x + w},${top} ${x + w},${top + r} V${padT + ih} Z` });
-      const hit = add('rect', { class: 'hit', x, y: padT, width: bw, height: ih });
-      bindTip(hit, () => `<b>${label(d.key)}</b> : ${d.count}`);
-      if (i % every === 0) add('text', { class: 'axis-t', x: x + bw / 2, y: H - 6, 'text-anchor': 'middle' }, label(d.key));
-    });
-    return h('div', { class: 'tl' }, svg, h('div', { class: 'muted', style: 'margin-top:4px' }, `Par mois · ${OD.agg.DATE_FIELDS[field] || field}`));
-  }
-
-  // Infobulle (souris et toucher)
-  let tip;
-  function bindTip(node, html) {
-    const show = (e) => {
-      if (!tip) { tip = h('div', { class: 'tip', role: 'tooltip' }); document.body.append(tip); }
-      tip.innerHTML = html();
-      tip.hidden = false;
-      const x = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
-      tip.style.left = `${Math.max(8, x)}px`;
-      tip.style.top = `${Math.max(8, e.clientY - tip.offsetHeight - 10)}px`;
-    };
-    node.addEventListener('pointermove', show);
-    node.addEventListener('pointerdown', show);
-    node.addEventListener('pointerleave', () => { if (tip) tip.hidden = true; });
-  }
-  document.addEventListener('scroll', () => { if (tip) tip.hidden = true; }, { passive: true });
-
-  function editWidget(w) {
-    editingWidget = w.id;
-    draft = normalize(clone(w.query));
-    $('#example-select').value = '';
-    renderBuilder();
-    $('#save-widget').textContent = 'Mettre à jour le widget';
-    go('explorateur');
-    runExplorer();
-    toast(`Édition du widget « ${w.title} »`);
-  }
-
-  // Dialogue widget
-  function openWidgetDialog() {
-    const w = editingWidget ? dashboard.widgets.find((x) => x.id === editingWidget) : null;
-    $('#widget-dialog-title').textContent = w ? 'Mettre à jour le widget' : 'Nouveau widget';
-    $('#wd-ok').textContent = w ? 'Mettre à jour' : 'Ajouter au tableau de bord';
-    $('#wd-title').value = w ? w.title : stripTags(phrase(lastRun.query)).replace(/^les /, '').slice(0, 80);
-    $('#wd-view').value = w ? w.view : 'table';
-    $('#wd-size').value = w ? w.size || 'm' : 'm';
-    $('#wd-group').value = w?.groupBy || 'entity_type';
-    $('#wd-date').value = w?.dateField || (lastRun.query.type === 'Report' ? 'published' : 'created');
-    syncWidgetDialog();
-    $('#widget-dialog').showModal();
-  }
-  function syncWidgetDialog() {
-    $('#wd-group-wrap').hidden = $('#wd-view').value !== 'bars';
-    $('#wd-date-wrap').hidden = $('#wd-view').value !== 'timeline';
-  }
 
   // ---------------------------------------------------------------------------
   // Journal GraphQL
@@ -881,8 +712,6 @@
     const ex = OD.examples.find((e) => e.id === id);
     if (!ex) return;
     draft = normalize(clone(ex.query));
-    editingWidget = null;
-    $('#save-widget').textContent = 'Enregistrer comme widget';
     renderBuilder();
   }
 
@@ -910,50 +739,13 @@
     });
     $('#json-copy').addEventListener('click', () => copy($('#json').value));
 
-    // Widgets
-    $('#save-widget').addEventListener('click', () => lastRun && openWidgetDialog());
-    $('#wd-view').addEventListener('change', syncWidgetDialog);
-    $('#wd-group').replaceChildren(...Object.entries(OD.agg.GROUP_BY).map(([k, v]) => h('option', { value: k }, v.label)));
-    $('#wd-date').replaceChildren(...Object.entries(OD.agg.DATE_FIELDS).map(([k, v]) => h('option', { value: k }, v)));
-    $('#widget-dialog').addEventListener('close', () => {
-      if ($('#widget-dialog').returnValue !== 'ok' || !lastRun) return;
-      const props = {
-        title: $('#wd-title').value.trim() || 'Widget', view: $('#wd-view').value, size: $('#wd-size').value,
-        groupBy: $('#wd-group').value, dateField: $('#wd-date').value, query: lastRun.query,
-      };
-      const existing = editingWidget && dashboard.widgets.find((x) => x.id === editingWidget);
-      if (existing) Object.assign(existing, props);
-      else dashboard.widgets.push({ id: `w${Date.now().toString(36)}`, ...props });
-      saveDashboard();
-      editingWidget = null;
-      $('#save-widget').textContent = 'Enregistrer comme widget';
-      go('tableau');
-      renderDashboard();
-      toast(existing ? 'Widget mis à jour' : 'Widget ajouté au tableau de bord');
+    // Enregistrer le résultat de l'explorateur comme widget, ou valider l'édition d'une série
+    $('#save-widget').addEventListener('click', () => {
+      if (!lastRun) return;
+      if (seriesEdit) { const e = seriesEdit; seriesEdit = null; renderEditBanner(); e.onSave(clone(lastRun.query)); return; }
+      OD.dash.newWidgetFromQuery(clone(lastRun.query), stripTags(phrase(lastRun.query)));
     });
-
-    // Tableau de bord
-    $('#dash-refresh').addEventListener('click', () => dashboard.widgets.forEach(runWidget));
-    let confirmReset = false;
-    $('#dash-reset').addEventListener('click', (e) => {
-      if (!confirmReset) { confirmReset = true; e.target.textContent = 'Confirmer la réinitialisation'; setTimeout(() => { confirmReset = false; e.target.textContent = 'Réinitialiser'; }, 3000); return; }
-      dashboard = clone(OD.defaultDashboard); saveDashboard(); renderDashboard(); toast('Tableau de bord réinitialisé');
-      confirmReset = false; e.target.textContent = 'Réinitialiser';
-    });
-    $('#dash-export').addEventListener('click', () => {
-      $('#io-text').value = JSON.stringify(dashboard, null, 2);
-      $('#io-error').hidden = true;
-      $('#io-dialog').showModal();
-    });
-    $('#io-copy').addEventListener('click', () => copy($('#io-text').value));
-    $('#io-import').addEventListener('click', () => {
-      try {
-        const d = JSON.parse($('#io-text').value);
-        if (!Array.isArray(d.widgets)) throw new Error('"widgets" doit être une liste');
-        d.widgets.forEach((w, i) => { if (!w.query || !w.query.type) throw new Error(`widget ${i + 1} sans requête valide`); w.id = w.id || `w${i}${Date.now().toString(36)}`; });
-        dashboard = d; saveDashboard(); $('#io-dialog').close(); renderDashboard(); toast(`${d.widgets.length} widget(s) importé(s)`);
-      } catch (e) { $('#io-error').hidden = false; $('#io-error').textContent = `Import impossible : ${e.message}`; }
-    });
+    $('#edit-cancel').addEventListener('click', () => { const e = seriesEdit; seriesEdit = null; renderEditBanner(); if (e) e.onCancel(); });
 
     // Journal
     $('#log-clear').addEventListener('click', () => { transport.log.length = 0; renderLog(); });
@@ -967,7 +759,7 @@
       readSettings(); saveSettings(); applySettings();
       engine.resetCaches(); ensureReady().then(loadRelMap).catch(() => {});
       toast('Réglages enregistrés');
-      if (before !== settings.mode) { ensureReady().catch(() => {}); renderDashboard(); }
+      if (before !== settings.mode) { ensureReady().catch(() => {}); OD.dash.refreshAll(); }
     });
     $('#test-conn').addEventListener('click', async () => {
       readSettings(); applySettings();
@@ -983,12 +775,37 @@
     });
     $('#source-pill').addEventListener('click', () => go('reglages'));
 
+    OD.dash.init(app);
+    OD.search.init(app);
     window.addEventListener('hashchange', route);
-    route();
     applySettings();
-    renderDashboard();
+    route();
     ensureReady().then(() => { loadRelMap(); runExplorer(); }).catch(() => {});
   }
 
-  init();
+  // Bandeau d'édition : l'explorateur sert aussi à modifier la requête d'une série de widget.
+  let seriesEdit = null;
+  function editSeries(query, { title, onSave, onCancel }) {
+    seriesEdit = { title, onSave, onCancel };
+    draft = normalize(clone(query));
+    $('#example-select').value = '';
+    renderBuilder();
+    renderEditBanner();
+    go('explorateur');
+    runExplorer();
+  }
+  function renderEditBanner() {
+    $('#edit-banner').hidden = !seriesEdit;
+    if (seriesEdit) $('#edit-title').textContent = seriesEdit.title;
+    $('#save-widget').textContent = seriesEdit ? 'Valider la requête du widget' : 'Enregistrer comme widget';
+  }
+
+  const app = {
+    h, $, $$, store, clone, toast, copy, picker, sel, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
+    resultsTable, tlpChip, fmtDate, go, TYPES, FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
+    currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,
+    exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(); go('explorateur'); runExplorer(); },
+  };
+  OD.app = app;
+  OD.app.init = init;
 })();

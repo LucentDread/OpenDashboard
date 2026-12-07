@@ -122,7 +122,7 @@
     ... on Tool { name description aliases tool_types }
     ... on AttackPattern { name description x_mitre_id }
     ... on Vulnerability { name description x_opencti_cvss_base_score }
-    ... on Country { name description }
+    ... on Country { name description x_opencti_aliases latitude longitude }
     ... on Sector { name description }
     ... on Organization { name description }
   `;
@@ -169,6 +169,46 @@
           to { ... on StixCoreObject { id entity_type } }
         } }
         pageInfo { endCursor hasNextPage globalCount }
+      }
+    }`;
+
+  const END = `... on StixCoreObject { id entity_type representative { main } } ... on Country { x_opencti_aliases }`;
+  const Q_REL_DIST = `
+    query ODRelDistribution($fromOrToId: [String], $fromId: [String], $toId: [String], $relationship_type: [String], $fromTypes: [String], $toTypes: [String], $first: Int, $after: ID) {
+      stixCoreRelationships(fromOrToId: $fromOrToId, fromId: $fromId, toId: $toId, relationship_type: $relationship_type, fromTypes: $fromTypes, toTypes: $toTypes, first: $first, after: $after) {
+        edges { node { id relationship_type from { ${END} } to { ${END} } } }
+        pageInfo { endCursor hasNextPage globalCount }
+      }
+    }`;
+  const Q_BOOKMARKS = `
+    query ODBookmarks($types: [String], $first: Int) {
+      bookmarks(types: $types, first: $first) { edges { node { ${DISPLAY_FIELDS} } } }
+    }`;
+  const Q_SEARCH = `
+    query ODSearch($search: String, $types: [String], $filters: FilterGroup, $orderBy: StixCoreObjectsOrdering, $orderMode: OrderingMode, $first: Int, $after: ID) {
+      stixCoreObjects(search: $search, types: $types, filters: $filters, orderBy: $orderBy, orderMode: $orderMode, first: $first, after: $after) {
+        edges { node { ${DISPLAY_FIELDS} } }
+        pageInfo { endCursor hasNextPage globalCount }
+      }
+    }`;
+  const Q_FACETS = `
+    query ODSearchFacets($search: String, $types: [String], $filters: FilterGroup, $field: String!, $operation: StatsOperation!, $limit: Int) {
+      stixCoreObjectsDistribution(search: $search, types: $types, filters: $filters, field: $field, operation: $operation, limit: $limit) { label value }
+    }`;
+  const Q_ENTITY = `
+    query ODEntity($id: String!) { stixCoreObject(id: $id) { ${DISPLAY_FIELDS} } }`;
+  const Q_ENTITY_RELS = `
+    query ODEntityRelationships($fromOrToId: [String], $first: Int) {
+      stixCoreRelationships(fromOrToId: $fromOrToId, first: $first) {
+        edges { node { id relationship_type confidence start_time stop_time created from { ${END} } to { ${END} } } }
+        pageInfo { globalCount }
+      }
+    }`;
+  const Q_ENTITY_CONTAINERS = `
+    query ODEntityContainers($filters: FilterGroup, $first: Int) {
+      containers(filters: $filters, first: $first) {
+        edges { node { id entity_type representative { main } ... on Report { published } created objectMarking { id definition } } }
+        pageInfo { globalCount }
       }
     }`;
 
@@ -482,6 +522,78 @@
       return this._mapping;
     }
 
+    newCtx() { return { plan: [], cache: new Map(), onStep: () => {}, requests: 0, t0: performance.now(), depth: 0 }; }
+
+    /**
+     * Répartition des entités `ids` selon l'entité à l'autre bout d'une relation
+     * (ex. pays ciblés). Compte des entités distinctes par cible.
+     * direction : 'out' (entité → cible), 'in' (cible → entité), 'both'.
+     * Renvoie [{ key, id, count, entity }] trié par nombre décroissant.
+     */
+    async relatedDistribution(ids, { relationship = [], direction = 'out', targetTypes = [] } = {}, ctx = this.newCtx()) {
+      const counts = new Map();
+      const rels = asList(relationship);
+      const tt = asList(targetTypes);
+      const tset = new Set(expandTypes(tt));
+      for (let i = 0; i < ids.length; i += 200) {
+        const part = ids.slice(i, i + 200);
+        const partSet = new Set(part);
+        const vars = { relationship_type: rels.length ? rels : null, fromId: null, toId: null, fromOrToId: null, fromTypes: null, toTypes: null };
+        if (direction === 'out') { vars.fromId = part; vars.toTypes = tt.length ? tt : null; }
+        else if (direction === 'in') { vars.toId = part; vars.fromTypes = tt.length ? tt : null; }
+        else vars.fromOrToId = part;
+        const list = await this.fetchAll(Q_REL_DIST, 'stixCoreRelationships', vars, ctx, 'Répartition par entité liée');
+        list.forEach((r) => {
+          if (!r.from || !r.to) return;
+          const pairs = [];
+          if (direction !== 'in' && partSet.has(r.from.id)) pairs.push([r.from.id, r.to]);
+          if (direction !== 'out' && partSet.has(r.to.id)) pairs.push([r.to.id, r.from]);
+          pairs.forEach(([src, other]) => {
+            if (tset.size && !tset.has(other.entity_type)) return;
+            const k = other.id;
+            if (!counts.has(k)) counts.set(k, { key: other.representative?.main || other.id, id: other.id, entity: other, srcs: new Set() });
+            counts.get(k).srcs.add(src);
+          });
+        });
+      }
+      return [...counts.values()].map((c) => ({ key: c.key, id: c.id, entity: c.entity, count: c.srcs.size }))
+        .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+    }
+
+    /** Favoris OpenCTI (bookmarks) de l'utilisateur du jeton. */
+    async bookmarks(types) {
+      const data = await this.t.request(Q_BOOKMARKS, { types: asList(types).length ? asList(types) : null, first: 200 }, 'Favoris (bookmarks)');
+      return data.bookmarks.edges.map((e) => e.node);
+    }
+
+    /** Recherche plein texte paginée (page Recherche). */
+    async search({ search, types = null, filters = null, orderBy = null, orderMode = 'desc', first = 25, after = null }) {
+      const data = await this.t.request(Q_SEARCH, { search: search || null, types, filters, orderBy, orderMode, first, after }, `Recherche « ${search || '*'} »`);
+      return data.stixCoreObjects;
+    }
+
+    /** Nombre de résultats par type pour une recherche (stixCoreObjectsDistribution, natif OpenCTI). */
+    async searchFacets({ search, types = null, filters = null }) {
+      const data = await this.t.request(Q_FACETS, { search: search || null, types, filters, field: 'entity_type', operation: 'count', limit: 50 }, 'Recherche : répartition par type');
+      return (data.stixCoreObjectsDistribution || []).filter(Boolean).map((d) => ({ key: d.label, count: d.value }));
+    }
+
+    /** Fiche d'une entité : attributs, relations, conteneurs. */
+    async entityDetail(id) {
+      const [obj, rels, conts] = await Promise.all([
+        this.t.request(Q_ENTITY, { id }, 'Fiche entité'),
+        this.t.request(Q_ENTITY_RELS, { fromOrToId: [id], first: 300 }, 'Fiche entité : relations'),
+        this.t.request(Q_ENTITY_CONTAINERS, { filters: fg('and', [{ key: ['objects'], values: [id], operator: 'eq', mode: 'or' }]), first: 100 }, 'Fiche entité : conteneurs'),
+      ]);
+      return {
+        entity: obj.stixCoreObject,
+        relationships: rels.stixCoreRelationships.edges.map((e) => e.node),
+        relCount: rels.stixCoreRelationships.pageInfo.globalCount,
+        containers: conts.containers.edges.map((e) => e.node),
+        containerCount: conts.containers.pageInfo.globalCount,
+      };
+    }
+
     resetCaches() { this._mapping = null; this._suggest = new Map(); }
 
     /**
@@ -564,6 +676,10 @@
     marking: { label: 'Marquage', get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
     report_types: { label: 'Type de rapport', get: (n) => (n.report_types?.length ? n.report_types : ['(aucun)']) },
     motivation: { label: 'Motivation', get: (n) => [n.primary_motivation || '(aucune)'] },
+    resource_level: { label: 'Niveau de ressources', get: (n) => [n.resource_level || '(n/a)'] },
+    malware_types: { label: 'Type de malware', get: (n) => (n.malware_types?.length ? n.malware_types : ['(aucun)']) },
+    threat_actor_types: { label: 'Type d’acteur', get: (n) => (n.threat_actor_types?.length ? n.threat_actor_types : ['(aucun)']) },
+    created_year: { label: 'Année de création', get: (n) => [(n.created || n.created_at || '').slice(0, 4) || '(n/a)'] },
     confidence: { label: 'Confiance', get: (n) => [n.confidence == null ? '(n/a)' : `${Math.floor(n.confidence / 20) * 20}–${Math.floor(n.confidence / 20) * 20 + 19}`] },
   };
 
@@ -572,6 +688,8 @@
     created_at: 'Création (plateforme)',
     published: 'Publication',
     updated_at: 'Mise à jour',
+    first_seen: 'Première observation',
+    last_seen: 'Dernière observation',
   };
 
   function groupBy(items, key) {
@@ -581,35 +699,52 @@
     return [...counts.entries()].map(([k, v]) => ({ key: k, count: v })).sort((a, b) => b.count - a.count || String(a.key).localeCompare(String(b.key)));
   }
 
-  function timeline(items, field = 'created', unit = 'month') {
-    const counts = new Map();
-    items.forEach((n) => {
-      const d = n[field] || n.created_at;
-      if (!d) return;
-      const k = unit === 'year' ? d.slice(0, 4) : d.slice(0, 7);
-      counts.set(k, (counts.get(k) || 0) + 1);
-    });
-    const keys = [...counts.keys()].sort();
-    if (!keys.length) return [];
-    // Remplit les mois vides
-    const out = [];
-    if (unit === 'month') {
-      let [y, m] = keys[0].split('-').map(Number);
-      const [y1, m1] = keys[keys.length - 1].split('-').map(Number);
-      while (y < y1 || (y === y1 && m <= m1)) {
-        const k = `${y}-${String(m).padStart(2, '0')}`;
-        out.push({ key: k, count: counts.get(k) || 0 });
-        m++; if (m > 12) { m = 1; y++; }
-      }
-      return out;
+  // Clé de période pour une date ISO. unit : day | week | month | quarter | year.
+  function periodKey(iso, unit) {
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return null;
+    const y = d.getUTCFullYear(), m = d.getUTCMonth();
+    if (unit === 'year') return `${y}`;
+    if (unit === 'quarter') return `${y}-T${Math.floor(m / 3) + 1}`;
+    if (unit === 'month') return `${y}-${String(m + 1).padStart(2, '0')}`;
+    if (unit === 'week') { // lundi de la semaine
+      const t = Date.UTC(y, m, d.getUTCDate()) - ((d.getUTCDay() + 6) % 7) * 864e5;
+      return new Date(t).toISOString().slice(0, 10);
     }
-    return keys.map((k) => ({ key: k, count: counts.get(k) }));
+    return d.toISOString().slice(0, 10);
+  }
+  function nextKey(k, unit) {
+    if (unit === 'year') return String(Number(k) + 1);
+    if (unit === 'quarter') { let [y, q] = k.split('-T').map(Number); q++; if (q > 4) { q = 1; y++; } return `${y}-T${q}`; }
+    if (unit === 'month') { let [y, m] = k.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; }
+    const t = Date.parse(`${k}T00:00:00Z`) + (unit === 'week' ? 7 : 1) * 864e5;
+    return new Date(t).toISOString().slice(0, 10);
+  }
+  const dateOf = (n, field) => n[field] || (field === 'published' ? null : n.created_at);
+
+  /** Plusieurs séries temporelles alignées sur les mêmes périodes (périodes vides comprises). */
+  function timeSeries(seriesItems, field = 'created', unit = 'month') {
+    const maps = seriesItems.map((items) => {
+      const m = new Map();
+      items.forEach((n) => { const d = dateOf(n, field); const k = d && periodKey(d, unit); if (k) m.set(k, (m.get(k) || 0) + 1); });
+      return m;
+    });
+    const all = [...new Set(maps.flatMap((m) => [...m.keys()]))].sort();
+    if (!all.length) return { keys: [], values: maps.map(() => []) };
+    const keys = [];
+    for (let k = all[0], guard = 0; k <= all[all.length - 1] && guard < 2000; k = nextKey(k, unit), guard++) keys.push(k);
+    return { keys, values: maps.map((m) => keys.map((k) => m.get(k) || 0)) };
+  }
+
+  function timeline(items, field = 'created', unit = 'month') {
+    const { keys, values } = timeSeries([items], field, unit);
+    return keys.map((key, i) => ({ key, count: values[0][i] }));
   }
 
   OD.Transport = Transport;
   OD.Engine = Engine;
   OD.dsl = { describeQuery, describeCond, asList };
   OD.types = { TYPE_TREE, expandTypes, possibleRelations };
-  OD.agg = { GROUP_BY, DATE_FIELDS, groupBy, timeline };
+  OD.agg = { GROUP_BY, DATE_FIELDS, groupBy, timeline, timeSeries, periodKey };
   OD.queries = { DISPLAY_FIELDS, Q_OBJECTS, Q_CONTAINERS_OBJECTS, Q_RELATIONSHIPS };
 })(typeof window !== 'undefined' ? window : globalThis);

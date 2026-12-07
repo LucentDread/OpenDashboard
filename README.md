@@ -16,7 +16,8 @@ Le projet est fait pour tourner sur un réseau isolé. La page ne charge **aucun
 
 - pas de CDN ;
 - polices IBM Plex dans `vendor/fonts` ;
-- graphql-js dans `vendor/`.
+- graphql-js dans `vendor/` ;
+- fond de carte vectoriel dans `vendor/world-110m.js` (Natural Earth 1:110m, domaine public, projection précalculée) : les widgets carte n’ont besoin d’**aucun serveur de tuiles**.
 
 Au moment de l’exécution, seuls deux appels réseau existent, tous deux vers l’instance OpenCTI :
 
@@ -91,38 +92,74 @@ Chaque condition accepte `"negate": true` (exclure). Exemple, la requête de l�
 
 ### Listes proposées par l’interface
 
-- **Relations** : la liste ne montre que les relations prévues par le schéma OpenCTI entre le type cherché et le type de la sous-requête, groupées par sens. Par exemple « mode opératoire —uses→ malware » ou « malware —authored-by→ mode opératoire ». La table vient de `schemaRelationsTypesMapping` sur l’instance, sinon de la copie embarquée générée depuis le code source 6.7.7 (`npm run build:relations`).
+- **Relations** : la liste ne montre que les relations prévues par le schéma OpenCTI entre le type cherché et le type de la sous-requête, groupées par sens. Par exemple « mode opératoire —uses→ malware » ou « malware —authored-by→ mode opératoire ». La table vient de `schemaRelationsTypesMapping` sur l’instance, sinon de la copie embarquée générée depuis le code source 6.7.7 (`npm run build:world      # régénère vendor/world-110m.js (fond de carte)
+npm run build:relations`).
 - **Libellés, marquages, auteurs** : les valeurs sont celles qui existent en base. Elles viennent de `labels`, `markingDefinitions` et `identities`, avec recherche, comme dans l’interface d’OpenCTI.
 - **Champs à vocabulaire** (type de rapport, motivation, type de malware…) : valeurs issues de `vocabularies(category)`.
 - **Nom / alias** avec « est » : recherche parmi les entités du type courant. Une saisie libre reste possible.
 
 Le **plan d’exécution** affiche chaque étape avec son nombre de résultats. Le **journal GraphQL** liste toutes les requêtes envoyées, copiables en JSON ou en `curl`, pour les rejouer dans le playground d’OpenCTI.
 
-## Tableau de bord
+## Recherche
 
-Toute requête de l’explorateur peut devenir un widget, avec quatre vues :
+L’onglet **Recherche** sert uniquement à retrouver une entité :
 
-- **Nombre** ;
-- **Tableau** ;
-- **Barres** : répartition par type, auteur, libellé, marquage, type de rapport, motivation ou confiance ;
-- **Chronologie** : comptage par mois sur une date au choix.
+- recherche plein texte (nom, alias, description), comme la barre de recherche d’OpenCTI ;
+- facettes par type, comptées par `stixCoreObjectsDistribution` ;
+- filtres libellés, marquages, auteurs et date de création, avec tri et pagination ;
+- fiche de l’entité : attributs, relations groupées par type et par sens, conteneurs qui la contiennent ;
+- depuis la fiche, ouverture dans l’explorateur des entités liées ou des rapports qui la contiennent, et lien vers OpenCTI en mode instance.
 
-Le tableau de bord est gardé dans le navigateur. Il s’exporte et s’importe en JSON.
+Un clic sur une entité dans un widget ouvre aussi sa fiche.
+
+## Tableaux de bord
+
+Plusieurs tableaux de bord, chacun avec :
+
+- titre, description et période (30 jours, 12 mois… ou personnalisée) appliquée à tous ses widgets ;
+- mise en page libre sur une grille de 12 colonnes : en mode « Mise en page », on déplace un widget par sa poignée ⠿ et on le redimensionne par son coin (souris ou doigt) ;
+- duplication, copie d’un widget vers un autre tableau, export et import JSON (un tableau ou tous).
+
+Les **18 visualisations d’OpenCTI 6.7** sont disponibles, avec les mêmes limites de sélections de données :
+
+| Type | Sélections | Paramètres |
+|---|---|---|
+| Nombre | 1 | comparaison avec la période précédente |
+| Liste, Chronologie | 1 | date de tri |
+| Liste (répartition), Anneau, Radar, Aire polaire, Nuage de mots | 1 | attribut de répartition |
+| Barres horizontales | 2 | attribut de répartition |
+| Treemap | 1 | attribut, une couleur par case |
+| Carte | 1 | relation vers les pays, ou requête sur des pays |
+| Barres verticales, Courbes, Aires, Carte de chaleur | 5 | date, intervalle (jour → année), empilé, légende |
+| Favoris | 1 | favoris OpenCTI (`bookmarks`) restreints par la requête |
+| Texte | 0 | Markdown |
+| Attribut | 1 | attributs de la première entité |
+
+Chaque sélection de données est une requête en profondeur, modifiable dans l’explorateur. La répartition peut porter sur un attribut ou sur l’**entité liée par une relation** (ex. pays ciblés par les MOA, techniques utilisées par les malwares). C’est l’équivalent de la perspective « relations » d’OpenCTI, appliqué au résultat d’une requête en profondeur.
+
+La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais.
+
+Les tableaux sont gardés dans le navigateur (`localStorage`). Un tableau d’une version antérieure du POC est converti automatiquement.
 
 ## Structure
 
 ```
 index.html            page, styles
 js/engine.js          moteur : transport, compilation du DSL, exécution, agrégations
-js/ui.js              interface
-js/examples.js        requêtes d’exemple et tableau de bord par défaut
+js/ui.js              socle de l’interface : explorateur, journal, réglages, routage
+js/dash.js            tableaux de bord : gestion, mise en page, éditeur de widget
+js/widgets.js         catalogue des 18 widgets, calcul des données, rendu
+js/charts.js          graphiques SVG sans dépendance (anneau, radar, treemap, carte…)
+js/search.js          page Recherche et fiche entité
+js/main.js            démarrage
+js/examples.js        requêtes d’exemple et tableaux de bord par défaut
 js/phrase.js          traduction d’une requête en phrase française (articles, accords, verbes des relations, négations)
 js/mock-server.js     mock GraphQL (sous-ensemble du schéma OpenCTI 6.7.7 + sémantique des filtres)
 js/mock-data.js       jeu de données fictif
 js/opencti-relations.js  table des relations OpenCTI 6.7.7 (générée, repli hors ligne)
-vendor/               graphql-js 16.9.0 (mock uniquement) et polices IBM Plex (OFL)
+vendor/               graphql-js 16.9.0 (mock uniquement), polices IBM Plex (OFL), fond de carte (Natural Earth)
 tools/serve.js        serveur local + relais /graphql
-tests/                tests du moteur contre le mock et du générateur de phrases (npm test)
+tests/                tests du moteur, des fonctions de tableaux de bord et de recherche, et des phrases (npm test)
 ```
 
 ## Développement
@@ -144,6 +181,8 @@ Le mock reprend les noms exacts du schéma 6.7.7 (types, arguments, clés de fil
 - **Droits** : `vocabularies`, `labels` et `markingDefinitions` demandent les capacités KNOWLEDGE (ou équivalentes) côté OpenCTI. Un jeton trop restreint vide les listes proposées, mais les requêtes fonctionnent toujours.
 - **Opérateur `eq` sur `name`** : la sensibilité à la casse peut différer du mock, qui ignore la casse.
 - **Volumétrie** : les listes d’identifiants injectées dans les filtres peuvent devenir longues. Le garde-fou « éléments max. par étape » est à ajuster selon votre instance.
+- **Recherche** : `stixCoreObjectsDistribution` (facettes), `orderBy` et `bookmarks` sont repris du schéma 6.7.7 ; à confirmer sur l’instance.
+- **Agrégations** : les widgets agrègent côté navigateur le résultat complet de la requête. Au-delà du garde-fou « éléments max. par étape », les chiffres sont tronqués.
 - **Champs par type** : seuls les types courants sont couverts par les fragments d’affichage (`js/engine.js`, `DISPLAY_FIELDS`).
 
 ## Données du mock

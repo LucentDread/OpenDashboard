@@ -1,0 +1,533 @@
+/*
+ * OpenDashboard — tableaux de bord multiples et personnalisables.
+ *
+ * Stockage local : od.dashboards = { version, activeId, items: [Dashboard] }
+ * Dashboard = { id, title, description, period: { preset, start?, end? }, widgets: [Widget] }
+ * Mise en page : grille de 12 colonnes, lignes de 72 px. En mode « mise en page »,
+ * chaque widget se déplace par sa poignée et se redimensionne par son coin.
+ */
+(function (root) {
+  'use strict';
+  const OD = (root.OD = root.OD || {});
+  const WG = () => OD.widgets;
+  const ROW = 72, GAP = 14;
+  let app, h, $, $$;
+  let state, layoutMode = false;
+  let current = null;           // tableau affiché
+  const observers = new Map();  // id widget → ResizeObserver
+  const cache = new Map();      // id widget → { data, key }
+
+  // ---------------------------------------------------------------------------
+  // Stockage et migration
+  // ---------------------------------------------------------------------------
+  const uid = (p) => `${p}${Date.now().toString(36)}${Math.floor(Math.random() * 1e5).toString(36)}`;
+  function load() {
+    let s = app.store.get('od.dashboards', null);
+    if (!s || !Array.isArray(s.items) || (s.version || 0) < OD.defaultDashboards.version) {
+      const fresh = app.clone(OD.defaultDashboards);
+      // Tableau personnalisé d'une version précédente du POC : conservé, converti.
+      const old = app.store.get('od.dashboard', null);
+      if (old && Array.isArray(old.widgets) && old.widgets.length && JSON.stringify(old.widgets.map((w) => w.title)) !== JSON.stringify(['MOA confirmés (rapports + relations)', 'MOA sans rapport', 'Rapports Énergie 2026', 'MOA liés à QuartzLoader et cités dans les rapports', "Rapports d'espionnage par mois de publication", 'Malwares des MOA ransomware, par libellé', 'Techniques des MOA cités en TLP:RED', 'Rapports 2026 « Énergie » par auteur'])) {
+        fresh.items.unshift({ id: uid('d'), title: `${old.title || 'Mon tableau'} (importé)`, description: '', period: { preset: 'all' }, widgets: old.widgets.map(WG().migrate) });
+        fresh.activeId = fresh.items[0].id;
+      }
+      if (s && Array.isArray(s.items)) fresh.items.push(...s.items.filter((d) => !fresh.items.some((x) => x.id === d.id)));
+      s = fresh;
+    }
+    s.items.forEach((d) => { d.widgets = (d.widgets || []).map(WG().migrate); d.period = d.period || { preset: 'all' }; });
+    return s;
+  }
+  const save = () => { if (current) current.updated = new Date().toISOString(); app.store.set('od.dashboards', state); };
+  const byId = (id) => state.items.find((d) => d.id === id);
+
+  // ---------------------------------------------------------------------------
+  // Affichage
+  // ---------------------------------------------------------------------------
+  function show(id) {
+    const d = (id && byId(id)) || byId(state.activeId) || state.items[0];
+    if (!d) { newDashboard(); return; }
+    if (current !== d) { current = d; state.activeId = d.id; save(); renderAll(); }
+    else if (!$('#dash-grid').children.length) renderAll();
+  }
+
+  function renderHeader() {
+    $('#dash-select').replaceChildren(...state.items.map((d) => h('option', { value: d.id, selected: d === current ? 'selected' : null }, `${d.title} (${d.widgets.length})`)));
+    $('#dash-title').textContent = current.title;
+    $('#dash-desc').textContent = current.description || '';
+    $('#dash-desc').hidden = !current.description;
+    $('#dash-period').value = current.period.preset || 'all';
+    const r = WG().periodRange(current.period);
+    $('#dash-range').textContent = r ? `${r.start ? app.fmtDate(r.start) : '…'} → ${r.end ? app.fmtDate(r.end) : 'aujourd’hui'}` : '';
+    $('#dash-layout').setAttribute('aria-pressed', String(layoutMode));
+    $('#dash-layout').textContent = layoutMode ? 'Terminer la mise en page' : 'Mise en page';
+    $('#dash-grid').classList.toggle('editing', layoutMode);
+    $('#layout-help').hidden = !layoutMode;
+  }
+
+  function renderAll() {
+    observers.forEach((o) => o.disconnect()); observers.clear();
+    renderHeader();
+    const grid = $('#dash-grid');
+    if (!current.widgets.length) {
+      grid.replaceChildren(h('div', { class: 'panel', style: 'grid-column:span 12' }, h('div', { class: 'empty' },
+        'Ce tableau est vide. ', h('button', { type: 'button', class: 'btn small primary', onclick: () => openEditor(WG().blank('number'), { isNew: true }) }, '+ Ajouter un widget'),
+        ' ou composez une requête dans l’explorateur puis « Enregistrer comme widget ».')));
+      return;
+    }
+    grid.replaceChildren(...current.widgets.map(card));
+    current.widgets.forEach((w) => runWidget(w));
+  }
+
+  function card(w) {
+    const T = WG().TYPE[w.type] || { name: w.type };
+    const menu = h('div', { class: 'addmenu' });
+    const mbtn = h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Autres actions', 'aria-expanded': 'false' }, '⋯');
+    const others = state.items.filter((d) => d !== current);
+    const list = h('div', { class: 'addmenu-list right', role: 'menu', hidden: true },
+      item('Dupliquer', 'Copie dans ce tableau', () => { const c = app.clone(w); c.id = uid('w'); c.title += ' (copie)'; current.widgets.splice(current.widgets.indexOf(w) + 1, 0, c); save(); renderAll(); }),
+      others.length ? item('Copier vers…', others.map((d) => d.title).join(', '), null, others.map((d) => [d.title, () => { const c = app.clone(w); c.id = uid('w'); d.widgets.push(c); save(); app.toast(`Copié dans « ${d.title} »`); }])) : null,
+      item('Exporter (JSON)', 'Copier la définition du widget', () => app.copy(JSON.stringify(w, null, 2))),
+      item('Supprimer', 'Retirer ce widget', () => { if (!confirm(`Supprimer le widget « ${w.title} » ?`)) return; current.widgets = current.widgets.filter((x) => x !== w); save(); renderAll(); app.toast('Widget supprimé'); }, null, 'danger'));
+    mbtn.addEventListener('click', (e) => { e.stopPropagation(); const open = list.hidden; $$('.addmenu-list').forEach((m) => { m.hidden = true; }); list.hidden = !open; });
+    menu.append(mbtn, list);
+    const el = h('article', { class: `panel w t-${w.type}`, 'data-id': w.id, style: gridStyle(w) },
+      h('div', { class: 'panel-head' },
+        h('span', { class: 'drag', title: 'Déplacer', 'aria-label': 'Déplacer le widget' }, '⠿'),
+        h('h3', { title: w.title }, w.title),
+        h('div', { class: 'btn-row wactions' },
+          w.type !== 'text' ? h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Rafraîchir', title: 'Rafraîchir', onclick: () => runWidget(w, true) }, '↻') : null,
+          h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Modifier', title: `Modifier (${T.name})`, onclick: () => openEditor(app.clone(w)) }, '✎'),
+          menu)),
+      h('div', { class: 'panel-body' }, h('div', { class: 'loading' }, 'Chargement…')),
+      h('div', { class: 'w-meta' }),
+      h('span', { class: 'resize', title: 'Redimensionner', 'aria-label': 'Redimensionner le widget' }));
+    bindDrag(el, w);
+    return el;
+  }
+  function item(title, sub, fn, children, cls) {
+    if (children) {
+      return h('div', { class: 'sub' }, h('b', {}, title), children.map(([t, f]) => h('button', { type: 'button', role: 'menuitem', class: 'subitem', onclick: () => { closeMenus(); f(); } }, `→ ${t}`)));
+    }
+    return h('button', { type: 'button', role: 'menuitem', class: cls || null, onclick: () => { closeMenus(); fn(); } }, h('b', {}, title), h('small', {}, sub));
+  }
+  const closeMenus = () => $$('.addmenu-list').forEach((m) => { m.hidden = true; });
+  const gridStyle = (w) => `--w:${Math.max(1, Math.min(12, w.layout.w))};--h:${Math.max(1, Math.min(14, w.layout.h))}`;
+
+  async function runWidget(w, force) {
+    const el = $(`.w[data-id="${w.id}"]`);
+    if (!el) return;
+    const body = $('.panel-body', el), meta = $('.w-meta', el);
+    const key = JSON.stringify([w.type, w.dataSelection, w.params, current.period, app.settings.mode, app.settings.url]);
+    const draw = (data) => {
+      const size = { w: Math.max(120, body.clientWidth - 28), h: Math.max(60, body.clientHeight - 24) };
+      try { body.replaceChildren(WG().render(w, data, size, { app, onEntity: (id) => OD.search.openEntity(id) })); }
+      catch (e) { body.replaceChildren(h('div', { class: 'err-box' }, `Affichage impossible : ${e.message}`)); }
+    };
+    const observe = (data) => {
+      if (observers.has(w.id)) observers.get(w.id).disconnect();
+      let last = `${body.clientWidth}x${body.clientHeight}`, t;
+      const ro = new ResizeObserver(() => {
+        const now = `${body.clientWidth}x${body.clientHeight}`;
+        if (now === last) return;
+        last = now; clearTimeout(t); t = setTimeout(() => draw(data), 120);
+      });
+      ro.observe(body);
+      observers.set(w.id, ro);
+    };
+    const c = cache.get(w.id);
+    if (c && c.key === key && !force) { draw(c.data); observe(c.data); meta.replaceChildren(...metaLine(w, c.data)); return; }
+    body.replaceChildren(h('div', { class: 'loading' }, 'Exécution…'));
+    try {
+      if (w.type !== 'text') await app.ensureReady();
+      const data = await WG().compute(w, { engine: app.engine, period: current.period });
+      cache.set(w.id, { key, data });
+      if (!el.isConnected) return;
+      draw(data); observe(data);
+      meta.replaceChildren(...metaLine(w, data));
+    } catch (e) {
+      body.replaceChildren(h('div', { class: 'err-box' }, `Échec : ${e.message}`));
+    }
+  }
+  function metaLine(w, data) {
+    if (w.type === 'text') return [];
+    const sels = w.dataSelection || [];
+    const q = sels.length === 1 ? app.stripTags(app.phrase(sels[0].query)) : `${sels.length} sélections : ${sels.map((s) => s.label || '…').join(', ')}`;
+    return [h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
+  }
+
+  // ---------------------------------------------------------------------------
+  // Mise en page : déplacer (poignée) et redimensionner (coin), souris et toucher
+  // ---------------------------------------------------------------------------
+  function bindDrag(el, w) {
+    const handle = $('.drag', el), grip = $('.resize', el);
+    handle.addEventListener('pointerdown', (e) => {
+      if (!layoutMode) return;
+      e.preventDefault();
+      // Écouteurs sur window : déplacer la carte dans le DOM annule la capture du pointeur.
+      el.classList.add('dragging');
+      const move = (ev) => {
+        const target = document.elementsFromPoint(ev.clientX, ev.clientY).find((n) => n.classList && n.classList.contains('w') && n !== el);
+        if (!target) return;
+        const r = target.getBoundingClientRect();
+        const after = ev.clientX > r.left + r.width / 2 || ev.clientY > r.bottom - 12;
+        const grid = el.parentNode;
+        if (after) grid.insertBefore(el, target.nextSibling); else grid.insertBefore(el, target);
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        el.classList.remove('dragging');
+        const order = $$('.w', el.parentNode).map((n) => n.dataset.id);
+        current.widgets.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
+        save();
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
+    });
+    grip.addEventListener('pointerdown', (e) => {
+      if (!layoutMode) return;
+      e.preventDefault();
+      grip.setPointerCapture(e.pointerId);
+      const grid = el.parentNode;
+      const colW = (grid.clientWidth - 11 * GAP) / 12 + GAP;
+      const narrow = window.matchMedia('(max-width: 860px)').matches;
+      const start = { x: e.clientX, y: e.clientY, w: w.layout.w, h: w.layout.h };
+      el.classList.add('resizing');
+      const move = (ev) => {
+        const nw = narrow ? w.layout.w : Math.max(1, Math.min(12, start.w + Math.round((ev.clientX - start.x) / colW)));
+        const nh = Math.max(1, Math.min(14, start.h + Math.round((ev.clientY - start.y) / (ROW + GAP))));
+        if (nw !== w.layout.w || nh !== w.layout.h) { w.layout.w = nw; w.layout.h = nh; el.setAttribute('style', gridStyle(w)); el.dataset.size = `${nw} × ${nh}`; }
+      };
+      const up = () => { grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', up); grip.removeEventListener('pointercancel', up); el.classList.remove('resizing'); save(); };
+      grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', up); grip.addEventListener('pointercancel', up);
+    });
+  }
+
+  // ---------------------------------------------------------------------------
+  // Gestion des tableaux
+  // ---------------------------------------------------------------------------
+  function formDialog(title, fields, onOk, okLabel = 'Enregistrer') {
+    const dlg = h('dialog', {});
+    const inputs = {};
+    const form = h('form', { method: 'dialog' },
+      h('h3', {}, title),
+      fields.map((f) => {
+        const input = f.type === 'textarea' ? h('textarea', { rows: 3 }, f.value || '') : h('input', { type: f.type || 'text', value: f.value || '', required: f.required ? 'required' : null });
+        if (f.type === 'textarea') input.value = f.value || '';
+        inputs[f.key] = input;
+        return h('label', { class: 'field' }, h('span', {}, f.label), input);
+      }),
+      h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
+        h('button', { class: 'btn ghost', value: 'cancel', type: 'submit', formnovalidate: 'formnovalidate' }, 'Annuler'),
+        h('button', { class: 'btn primary', value: 'ok', type: 'submit' }, okLabel)));
+    dlg.append(form);
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => {
+      if (dlg.returnValue === 'ok') onOk(Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()])));
+      dlg.remove();
+    });
+    dlg.showModal();
+  }
+
+  function newDashboard() {
+    formDialog('Nouveau tableau de bord', [{ key: 'title', label: 'Titre', required: true }, { key: 'description', label: 'Description (facultatif)', type: 'textarea' }], (v) => {
+      const d = { id: uid('d'), title: v.title || 'Nouveau tableau', description: v.description, period: { preset: 'all' }, widgets: [] };
+      state.items.push(d); save(); app.go(`tableau/${d.id}`); app.toast('Tableau créé');
+    }, 'Créer');
+  }
+
+  function dashMenu() {
+    const d = current;
+    return [
+      ['Renommer / décrire', 'Titre et description', () => formDialog('Propriétés du tableau', [{ key: 'title', label: 'Titre', value: d.title, required: true }, { key: 'description', label: 'Description', type: 'textarea', value: d.description }], (v) => { d.title = v.title || d.title; d.description = v.description; save(); renderHeader(); })],
+      ['Dupliquer', 'Copie complète de ce tableau', () => { const c = app.clone(d); c.id = uid('d'); c.title += ' (copie)'; c.widgets.forEach((w) => { w.id = uid('w'); }); state.items.push(c); save(); app.go(`tableau/${c.id}`); app.toast('Tableau dupliqué'); }],
+      ['Exporter / importer', 'JSON de ce tableau ou de tous', openIo],
+      ['Restaurer les exemples', 'Ajoute les tableaux d’exemple manquants', () => {
+        let n = 0;
+        app.clone(OD.defaultDashboards).items.forEach((x) => { if (!byId(x.id)) { state.items.push(x); n++; } else if (confirm(`Remplacer « ${byId(x.id).title} » par sa version d’origine ?`)) { state.items[state.items.indexOf(byId(x.id))] = x; n++; } });
+        cache.clear(); save(); current = null; show(state.activeId); app.toast(`${n} tableau(x) restauré(s)`);
+      }],
+      ['Supprimer ce tableau', 'Définitif sur cet appareil', () => {
+        if (!confirm(`Supprimer le tableau « ${d.title} » et ses ${d.widgets.length} widget(s) ?`)) return;
+        state.items = state.items.filter((x) => x !== d);
+        if (!state.items.length) state.items.push({ id: uid('d'), title: 'Mon tableau', description: '', period: { preset: 'all' }, widgets: [] });
+        state.activeId = state.items[0].id; current = null; save(); app.go(`tableau/${state.activeId}`); app.toast('Tableau supprimé');
+      }, 'danger'],
+    ];
+  }
+
+  function openIo() {
+    const dlg = $('#io-dialog');
+    $('#io-scope').value = 'one';
+    const fill = () => { $('#io-text').value = JSON.stringify($('#io-scope').value === 'all' ? state : current, null, 2); };
+    $('#io-scope').onchange = fill;
+    fill();
+    $('#io-error').hidden = true;
+    dlg.showModal();
+  }
+  function importJson(text) {
+    const d = JSON.parse(text);
+    const list = Array.isArray(d.items) ? d.items : [d];
+    list.forEach((x, i) => {
+      if (!Array.isArray(x.widgets)) throw new Error(`tableau ${i + 1} : "widgets" doit être une liste`);
+      x.widgets = x.widgets.map(WG().migrate);
+      x.widgets.forEach((w, j) => {
+        if (!WG().TYPE[w.type]) throw new Error(`widget ${j + 1} : type inconnu « ${w.type} »`);
+        if (WG().TYPE[w.type].limit && !(w.dataSelection || []).every((s) => s.query && s.query.type)) throw new Error(`widget ${j + 1} sans requête valide`);
+        w.id = w.id || uid('w');
+      });
+      x.period = x.period || { preset: 'all' };
+      x.title = x.title || 'Tableau importé';
+      const existing = x.id && byId(x.id);
+      if (existing) state.items[state.items.indexOf(existing)] = x; else { x.id = x.id || uid('d'); state.items.push(x); }
+    });
+    cache.clear(); save();
+    current = null; show(list[list.length - 1].id);
+    return list.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Éditeur de widget
+  // ---------------------------------------------------------------------------
+  let editor = null; // { w, isNew, targetId }
+
+  function newWidgetFromQuery(query, phrase) {
+    const w = WG().blank('list');
+    w.title = phrase.replace(/^les /, '').slice(0, 80);
+    w.title = w.title.charAt(0).toUpperCase() + w.title.slice(1);
+    w.dataSelection = [{ label: '', query }];
+    w.params.dateField = WG().defaultDateField(query);
+    app.go(`tableau/${current ? current.id : state.activeId}`);
+    openEditor(w, { isNew: true });
+  }
+
+  function openEditor(w, { isNew = false, targetId = null } = {}) {
+    editor = { w, isNew: isNew || !current.widgets.some((x) => x.id === w.id), targetId: targetId || current.id };
+    renderEditor();
+    const dlg = $('#wedit');
+    if (!dlg.open) dlg.showModal();
+  }
+
+  function renderEditor() {
+    const { w } = editor;
+    const T = WG().TYPE[w.type];
+    const dlg = $('#wedit');
+    const types = h('div', { class: 'wtypes', role: 'radiogroup', 'aria-label': 'Type de widget' }, WG().TYPES.map((t) => h('button', {
+      type: 'button', role: 'radio', 'aria-checked': String(t.key === w.type), title: t.name,
+      onclick: () => changeType(t.key),
+    }, h('span', { class: 'ico' }, t.icon), h('span', {}, t.name), t.limit > 1 ? h('small', {}, `${t.limit} séries`) : null)));
+
+    const title = h('input', { type: 'text', value: w.title, oninput: (e) => { w.title = e.target.value; } });
+    const target = editor.isNew && state.items.length > 1 ? app.sel(state.items.map((d) => [d.id, d.title]), editor.targetId, (v) => { editor.targetId = v; }, { 'aria-label': 'Tableau' }) : null;
+    const sizeRow = h('div', { class: 'two' },
+      h('label', { class: 'field' }, h('span', {}, 'Largeur (colonnes sur 12)'), app.sel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [String(n), `${n}${n === 12 ? ' (pleine largeur)' : ''}`]), String(w.layout.w), (v) => { w.layout.w = Number(v); })),
+      h('label', { class: 'field' }, h('span', {}, 'Hauteur (lignes de 72 px)'), app.sel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14].map((n) => [String(n), String(n)]), String(w.layout.h), (v) => { w.layout.h = Number(v); })));
+
+    dlg.replaceChildren(h('form', { method: 'dialog', class: 'wedit', onsubmit: (e) => e.preventDefault() },
+      h('div', { class: 'wedit-head' }, h('h3', {}, editor.isNew ? 'Nouveau widget' : 'Modifier le widget'),
+        h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Fermer', onclick: () => dlg.close() }, '✕')),
+      h('div', { class: 'wedit-body' },
+        h('div', { class: 'field' }, h('span', {}, 'Visualisation'), types),
+        h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Titre'), title),
+          target ? h('label', { class: 'field' }, h('span', {}, 'Tableau de bord'), target) : null),
+        T.limit ? dataSection(w, T) : null,
+        paramsSection(w, T),
+        sizeRow),
+      h('div', { class: 'btn-row wedit-foot' },
+        h('button', { type: 'button', class: 'btn ghost', onclick: () => dlg.close() }, 'Annuler'),
+        h('button', { type: 'button', class: 'btn primary', onclick: commitEditor }, editor.isNew ? 'Ajouter au tableau' : 'Enregistrer'))));
+  }
+
+  function changeType(type) {
+    const { w } = editor;
+    const fresh = WG().blank(type);
+    const T = WG().TYPE[type];
+    const oldT = WG().TYPE[w.type];
+    // on garde les sélections compatibles et les paramètres communs
+    w.params = { ...fresh.params, ...(oldT.cat === T.cat ? w.params : {}), ...(w.params.dateField ? { dateField: w.params.dateField } : {}) };
+    if (type === 'map') w.params = { ...w.params, ...fresh.params };
+    if (w.title === oldT.name) w.title = T.name;
+    if (w.dataSelection.length > T.limit) app.toast(`${T.name} : ${T.limit} sélection(s) maximum, les suivantes sont retirées`);
+    w.dataSelection = w.dataSelection.slice(0, T.limit);
+    if (T.limit && !w.dataSelection.length) w.dataSelection.push({ label: '', query: { type: type === 'map' ? 'Intrusion-Set' : type === 'attribute' ? 'Malware' : 'Report' } });
+    if (w.layout.w === oldT.size[0] && w.layout.h === oldT.size[1]) w.layout = { w: T.size[0], h: T.size[1] };
+    w.type = type;
+    renderEditor();
+  }
+
+  function dataSection(w, T) {
+    const rows = w.dataSelection.map((s, i) => {
+      const json = h('textarea', { class: 'code', rows: 6, spellcheck: 'false', hidden: true });
+      json.value = JSON.stringify(s.query, null, 2);
+      const err = h('div', { class: 'err-box', hidden: true });
+      return h('div', { class: 'dsel' },
+        h('div', { class: 'dsel-row' },
+          T.limit > 1 ? h('i', { class: 'swatch', style: `background:var(--s${i + 1})` }) : null,
+          T.limit > 1 || w.type === 'horizontal-bar' ? h('input', { type: 'text', value: s.label, placeholder: `Nom de la série ${i + 1}`, 'aria-label': 'Nom de la série', oninput: (e) => { s.label = e.target.value; } }) : null,
+          h('div', { class: 'btn-row' },
+            h('button', { type: 'button', class: 'btn small', onclick: () => editInExplorer(i) }, 'Modifier dans l’explorateur'),
+            h('button', { type: 'button', class: 'btn small ghost', onclick: () => { json.hidden = !json.hidden; } }, 'JSON'),
+            T.limit > 1 || w.dataSelection.length > 1 ? h('button', { type: 'button', class: 'btn small ghost x', 'aria-label': 'Retirer', onclick: () => { w.dataSelection.splice(i, 1); renderEditor(); } }, '✕') : null)),
+        h('p', { class: 'dsel-q', html: null }, (() => { const d = document.createElement('span'); d.innerHTML = `${app.phrase(s.query)}.`; return d; })()),
+        json,
+        err,
+        (() => {
+          json.addEventListener('change', () => {
+            try { const q = JSON.parse(json.value); if (!q.type) throw new Error('"type" obligatoire'); s.query = q; err.hidden = true; renderEditor(); }
+            catch (e) { err.hidden = false; err.textContent = `JSON invalide : ${e.message}`; }
+          });
+          return null;
+        })());
+    });
+    const addOpts = [['', 'Ajouter une sélection de données…'], ['explorer', 'Requête actuelle de l’explorateur'],
+      ...OD.examples.map((e) => [`ex:${e.id}`, `Exemple : ${e.title}`]), ['blank', 'Nouvelle requête (ouvrir l’explorateur)']];
+    const add = w.dataSelection.length < T.limit ? app.sel(addOpts, '', (v) => {
+      if (!v) return;
+      let q;
+      if (v === 'explorer') q = app.currentQuery();
+      else if (v.startsWith('ex:')) q = app.clone(OD.examples.find((e) => e.id === v.slice(3)).query);
+      else q = { type: w.type === 'map' ? 'Intrusion-Set' : 'Report' };
+      if (!q) return;
+      w.dataSelection.push({ label: '', query: q });
+      if (v === 'blank') editInExplorer(w.dataSelection.length - 1); else renderEditor();
+    }, { 'aria-label': 'Ajouter une sélection' }) : null;
+    return h('div', { class: 'field' },
+      h('span', {}, T.limit > 1 ? `Sélections de données (${w.dataSelection.length}/${T.limit}) — une série chacune` : 'Sélection de données'),
+      rows, add,
+      w.type === 'bookmark' ? h('div', { class: 'muted' }, 'Les favoris OpenCTI de votre compte, restreints au type (et aux conditions) de cette requête.') : null);
+  }
+
+  function editInExplorer(i) {
+    const ed = editor;
+    const s = ed.w.dataSelection[i];
+    $('#wedit').close();
+    app.editSeries(s.query, {
+      title: `Requête ${ed.w.dataSelection.length > 1 ? `de la série « ${s.label || i + 1} » ` : ''}du widget « ${ed.w.title} »`,
+      onSave: (q) => { s.query = q; reopen(ed); },
+      onCancel: () => reopen(ed),
+    });
+  }
+  function reopen(ed) {
+    app.go(`tableau/${ed.targetId}`);
+    editor = ed;
+    renderEditor();
+    $('#wedit').showModal();
+  }
+
+  function relatedEditor(w, { fixedTarget } = {}) {
+    const p = w.params;
+    p.related = p.related || { relationship: [], direction: 'out', targetType: 'Country' };
+    const r = p.related;
+    if (fixedTarget) r.targetType = fixedTarget;
+    const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
+    const { out, in: inn } = OD.types.possibleRelations(app.relMap().mapping, src, r.targetType);
+    const rels = r.direction === 'out' ? out : r.direction === 'in' ? inn : [...new Set([...out, ...inn])].sort();
+    const cur = (r.relationship || [])[0] || '';
+    const relOpts = [['', 'toute relation'], ...rels.map((x) => [x, x])];
+    if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (hors schéma)`]);
+    return h('div', { class: 'rel-edit' },
+      app.sel([['out', `${app.noun(src, 1)} → entité liée`], ['in', `entité liée → ${app.noun(src, 1)}`], ['both', 'peu importe le sens']], r.direction || 'out', (v) => { r.direction = v; renderEditor(); }, { 'aria-label': 'Sens' }),
+      app.sel(relOpts, cur, (v) => { r.relationship = v ? [v] : []; }, { 'aria-label': 'Relation', class: 'rel-select' }),
+      fixedTarget ? h('span', { class: 'chip' }, 'Pays') : app.sel(app.TYPES.filter(([t]) => t !== 'Stix-Domain-Object'), r.targetType, (v) => { r.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité liée' }));
+  }
+
+  function paramsSection(w, T) {
+    const p = w.params;
+    const fieldWrap = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+    const check = (label, key, def = false) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: p[key] ?? def, onchange: (e) => { p[key] = e.target.checked; } }), label);
+    const dateSel = () => fieldWrap('Date de référence (période et axe)', app.sel(Object.entries(OD.agg.DATE_FIELDS), p.dateField || WG().defaultDateField(w.dataSelection[0]?.query), (v) => { p.dateField = v; }));
+    const parts = [];
+    if (T.cat === 'text') {
+      const ta = h('textarea', { rows: 8, class: 'code', 'aria-label': 'Texte Markdown', oninput: (e) => { p.text = e.target.value; prev.innerHTML = WG().markdown(p.text); } });
+      ta.value = p.text || '';
+      const prev = h('div', { class: 'md md-prev' });
+      prev.innerHTML = WG().markdown(p.text);
+      parts.push(fieldWrap('Texte (Markdown : # titre, **gras**, *italique*, - liste, [lien](https://…))', ta), h('div', { class: 'field' }, h('span', {}, 'Aperçu'), prev));
+    }
+    if (T.cat === 'distribution') {
+      const opts = Object.entries(OD.agg.GROUP_BY).map(([k, v]) => [k, v.label]);
+      if (w.type === 'map') {
+        const isLoc = (w.dataSelection[0]?.query.type || '') === 'Country';
+        parts.push(fieldWrap('Pays à colorer', app.sel([['related', 'Pays liés aux résultats par une relation'], ['self', 'Les résultats eux-mêmes (requête sur des pays)']], p.attribute === 'self' ? 'self' : 'related', (v) => { p.attribute = v; renderEditor(); })));
+        if (p.attribute !== 'self') parts.push(relatedEditor(w, { fixedTarget: 'Country' }));
+        if (isLoc && p.attribute !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « Les résultats eux-mêmes ».'));
+        parts.push(h('p', { class: 'muted' }, 'Fond de carte vectoriel embarqué (Natural Earth 1:110m) : aucune tuile ni accès réseau. Les pays sont reconnus par leurs codes ISO (x_opencti_aliases) ou leur nom.'));
+      } else {
+        parts.push(fieldWrap('Répartir par', app.sel([...opts, ['related', 'Entité liée par une relation…']], p.attribute || 'entity_type', (v) => { p.attribute = v; renderEditor(); })));
+        if (p.attribute === 'related') parts.push(relatedEditor(w), h('p', { class: 'muted' }, 'Compte, pour chaque entité liée, le nombre de résultats distincts qui lui sont reliés (comme la perspective « relations » d’OpenCTI).'));
+      }
+      if (w.type === 'tree') parts.push(check('Une couleur par case (distributed)', 'distributed', true));
+    }
+    if (T.cat === 'timeseries') {
+      parts.push(h('div', { class: 'two' }, dateSel(), fieldWrap('Intervalle', app.sel(Object.entries(WG().INTERVALS), p.interval || 'month', (v) => { p.interval = v; }))));
+      const checks = [];
+      if ((T.params || []).includes('stacked')) checks.push(check('Empilé', 'stacked'));
+      if ((T.params || []).includes('legend')) checks.push(check('Légende', 'legend', true));
+      if (checks.length) parts.push(h('div', { class: 'btn-row' }, checks));
+    }
+    if (['number', 'list'].includes(T.cat) || w.type === 'attribute') parts.push(dateSel());
+    if (w.type === 'attribute') {
+      parts.push(h('div', { class: 'field' }, h('span', {}, 'Attributs affichés (première entité de la requête)'),
+        h('div', { class: 'checks' }, Object.entries(WG().ATTRIBUTES).map(([k, l]) => h('label', { class: 'check' },
+          h('input', { type: 'checkbox', checked: (p.attributes || []).includes(k), onchange: (e) => { p.attributes = e.target.checked ? [...(p.attributes || []), k] : (p.attributes || []).filter((x) => x !== k); } }), l)))));
+    }
+    if (T.cat === 'number') parts.push(h('p', { class: 'muted' }, 'Avec une période de tableau de bord, le nombre est comparé à la période précédente de même durée.'));
+    return parts.length ? h('div', { class: 'params' }, parts) : null;
+  }
+
+  function commitEditor() {
+    const { w, isNew, targetId } = editor;
+    const T = WG().TYPE[w.type];
+    if (T.limit && !w.dataSelection.length) { app.toast('Ajoutez au moins une sélection de données'); return; }
+    w.title = (w.title || '').trim() || T.name;
+    const d = byId(targetId) || current;
+    if (isNew) d.widgets.push(w);
+    else { const i = d.widgets.findIndex((x) => x.id === w.id); if (i >= 0) d.widgets[i] = w; else d.widgets.push(w); }
+    cache.delete(w.id);
+    save();
+    $('#wedit').close();
+    if (d !== current) { app.go(`tableau/${d.id}`); } else renderAll();
+    app.toast(isNew ? `Widget ajouté à « ${d.title} »` : 'Widget mis à jour');
+    setTimeout(() => { const el = $(`.w[data-id="${w.id}"]`); if (el) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 50);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Initialisation
+  // ---------------------------------------------------------------------------
+  function init(a) {
+    app = a; ({ h, $, $$ } = a);
+    state = load();
+    save();
+    $('#dash-select').addEventListener('change', (e) => app.go(`tableau/${e.target.value}`));
+    $('#dash-new').addEventListener('click', newDashboard);
+    $('#dash-period').replaceChildren(...Object.entries(WG().PERIODS).map(([k, v]) => h('option', { value: k }, v)));
+    $('#dash-period').addEventListener('change', (e) => {
+      const v = e.target.value;
+      if (v === 'custom') {
+        formDialog('Période personnalisée', [{ key: 'start', label: 'Du', type: 'date', value: current.period.start || '' }, { key: 'end', label: 'Au (inclus)', type: 'date', value: current.period.end || '' }], (r) => {
+          current.period = { preset: 'custom', start: r.start, end: r.end }; save(); renderAll();
+        }, 'Appliquer');
+        renderHeader();
+        return;
+      }
+      current.period = { preset: v }; save(); renderAll();
+    });
+    $('#dash-layout').addEventListener('click', () => { layoutMode = !layoutMode; renderHeader(); });
+    $('#dash-add').addEventListener('click', () => openEditor(WG().blank('number'), { isNew: true }));
+    $('#dash-refresh').addEventListener('click', () => current.widgets.forEach((w) => runWidget(w, true)));
+    const more = $('#dash-more'), moreList = $('#dash-more-list');
+    more.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = moreList.hidden; closeMenus();
+      moreList.replaceChildren(...dashMenu().map(([t, s, f, cls]) => item(t, s, f, null, cls)));
+      moreList.hidden = !open;
+    });
+    $('#io-copy').addEventListener('click', () => app.copy($('#io-text').value));
+    $('#io-import').addEventListener('click', () => {
+      try { const n = importJson($('#io-text').value); $('#io-dialog').close(); app.toast(`${n} tableau(x) importé(s)`); }
+      catch (e) { $('#io-error').hidden = false; $('#io-error').textContent = `Import impossible : ${e.message}`; }
+    });
+  }
+
+  function refreshAll() { cache.clear(); if (current) renderAll(); }
+
+  OD.dash = { init, show, refreshAll, newWidgetFromQuery, _state: () => state };
+})(typeof window !== 'undefined' ? window : globalThis);
