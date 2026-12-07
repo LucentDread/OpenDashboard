@@ -440,6 +440,7 @@
     s.setAttribute('height', '100%');
     s.setAttribute('preserveAspectRatio', 'xMidYMid meet');
     const g = s.add('g', {});
+    if (W.sphere) s.add('path', { d: W.sphere, class: 'sphere' }, undefined, g);
     W.countries.forEach((c, i) => {
       const v = values.get(i);
       const p = s.add('path', { d: c.d, class: v ? 'ctry on' : 'ctry', style: v ? `fill:var(${stepOf(v)})` : null }, undefined, g);
