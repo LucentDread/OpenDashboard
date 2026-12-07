@@ -688,6 +688,7 @@
     created_at: 'Création (plateforme)',
     published: 'Publication',
     updated_at: 'Mise à jour',
+    modified: 'Modification (STIX)',
     first_seen: 'Première observation',
     last_seen: 'Dernière observation',
   };
@@ -723,13 +724,21 @@
   const dateOf = (n, field) => n[field] || (field === 'published' ? null : n.created_at);
 
   /** Plusieurs séries temporelles alignées sur les mêmes périodes (périodes vides comprises). */
-  function timeSeries(seriesItems, field = 'created', unit = 'month') {
+  function timeSeries(seriesItems, field = 'created', unit = 'month', bounds = null) {
     const maps = seriesItems.map((items) => {
       const m = new Map();
       items.forEach((n) => { const d = dateOf(n, field); const k = d && periodKey(d, unit); if (k) m.set(k, (m.get(k) || 0) + 1); });
       return m;
     });
     const all = [...new Set(maps.flatMap((m) => [...m.keys()]))].sort();
+    // Avec une période, l'axe couvre toute la période (périodes vides comprises)
+    if (bounds && (bounds.start || bounds.end)) {
+      const lo = bounds.start ? periodKey(bounds.start.toISOString(), unit) : all[0];
+      const hi = periodKey((bounds.end || new Date()).toISOString(), unit);
+      if (lo) all.unshift(lo);
+      all.push(hi);
+      all.sort();
+    }
     if (!all.length) return { keys: [], values: maps.map(() => []) };
     const keys = [];
     for (let k = all[0], guard = 0; k <= all[all.length - 1] && guard < 2000; k = nextKey(k, unit), guard++) keys.push(k);

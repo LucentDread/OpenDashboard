@@ -2,7 +2,7 @@
  * OpenDashboard — tableaux de bord multiples et personnalisables.
  *
  * Stockage local : od.dashboards = { version, activeId, items: [Dashboard] }
- * Dashboard = { id, title, description, period: { preset, start?, end? }, widgets: [Widget] }
+ * Dashboard = { id, title, description, time: Temporalité (js/time.js), widgets: [Widget] }
  * Mise en page : grille de 12 colonnes, lignes de 72 px. En mode « mise en page »,
  * chaque widget se déplace par sa poignée et se redimensionne par son coin.
  */
@@ -28,13 +28,13 @@
       // Tableau personnalisé d'une version précédente du POC : conservé, converti.
       const old = app.store.get('od.dashboard', null);
       if (old && Array.isArray(old.widgets) && old.widgets.length && JSON.stringify(old.widgets.map((w) => w.title)) !== JSON.stringify(['MOA confirmés (rapports + relations)', 'MOA sans rapport', 'Rapports Énergie 2026', 'MOA liés à QuartzLoader et cités dans les rapports', "Rapports d'espionnage par mois de publication", 'Malwares des MOA ransomware, par libellé', 'Techniques des MOA cités en TLP:RED', 'Rapports 2026 « Énergie » par auteur'])) {
-        fresh.items.unshift({ id: uid('d'), title: `${old.title || 'Mon tableau'} (importé)`, description: '', period: { preset: 'all' }, widgets: old.widgets.map(WG().migrate) });
+        fresh.items.unshift({ id: uid('d'), title: `${old.title || 'Mon tableau'} (importé)`, description: '', time: { ...OD.time.ALL }, widgets: old.widgets.map(WG().migrate) });
         fresh.activeId = fresh.items[0].id;
       }
       if (s && Array.isArray(s.items)) fresh.items.push(...s.items.filter((d) => !fresh.items.some((x) => x.id === d.id)));
       s = fresh;
     }
-    s.items.forEach((d) => { d.widgets = (d.widgets || []).map(WG().migrate); d.period = d.period || { preset: 'all' }; });
+    s.items.forEach((d) => { d.widgets = (d.widgets || []).map(WG().migrate); d.time = OD.time.migrate(d.time || d.period); delete d.period; });
     return s;
   }
   const save = () => { if (current) current.updated = new Date().toISOString(); app.store.set('od.dashboards', state); };
@@ -55,9 +55,10 @@
     $('#dash-title').textContent = current.title;
     $('#dash-desc').textContent = current.description || '';
     $('#dash-desc').hidden = !current.description;
-    $('#dash-period').value = current.period.preset || 'all';
-    const r = WG().periodRange(current.period);
-    $('#dash-range').textContent = r ? `${r.start ? app.fmtDate(r.start) : '…'} → ${r.end ? app.fmtDate(r.end) : 'aujourd’hui'}` : '';
+    const on = current.time.op !== 'all';
+    $('#dash-time').classList.toggle('on', on);
+    $('#dash-time-label').textContent = OD.time.describe(current.time, { fieldLabel: 'Date de référence des widgets' });
+    $('#dash-range').textContent = on ? rangeText(OD.time.range(current.time)) : '';
     $('#dash-layout').setAttribute('aria-pressed', String(layoutMode));
     $('#dash-layout').textContent = layoutMode ? 'Terminer la mise en page' : 'Mise en page';
     $('#dash-grid').classList.toggle('editing', layoutMode);
@@ -117,7 +118,7 @@
     const el = $(`.w[data-id="${w.id}"]`);
     if (!el) return;
     const body = $('.panel-body', el), meta = $('.w-meta', el);
-    const key = JSON.stringify([w.type, w.dataSelection, w.params, current.period, app.settings.mode, app.settings.url]);
+    const key = JSON.stringify([w.type, w.dataSelection, w.params, current.time, app.settings.mode, app.settings.url]);
     const draw = (data) => {
       const size = { w: Math.max(120, body.clientWidth - 28), h: Math.max(60, body.clientHeight - 24) };
       try { body.replaceChildren(WG().render(w, data, size, { app, onEntity: (id) => OD.search.openEntity(id) })); }
@@ -135,15 +136,15 @@
       observers.set(w.id, ro);
     };
     const c = cache.get(w.id);
-    if (c && c.key === key && !force) { draw(c.data); observe(c.data); meta.replaceChildren(...metaLine(w, c.data)); return; }
+    if (c && c.key === key && !force) { draw(c.data); observe(c.data); meta.replaceChildren(...metaLine(w, c.data).filter(Boolean)); return; }
     body.replaceChildren(h('div', { class: 'loading' }, 'Exécution…'));
     try {
       if (w.type !== 'text') await app.ensureReady();
-      const data = await WG().compute(w, { engine: app.engine, period: current.period });
+      const data = await WG().compute(w, { engine: app.engine, time: current.time });
       cache.set(w.id, { key, data });
       if (!el.isConnected) return;
       draw(data); observe(data);
-      meta.replaceChildren(...metaLine(w, data));
+      meta.replaceChildren(...metaLine(w, data).filter(Boolean));
     } catch (e) {
       body.replaceChildren(h('div', { class: 'err-box' }, `Échec : ${e.message}`));
     }
@@ -152,7 +153,11 @@
     if (w.type === 'text') return [];
     const sels = w.dataSelection || [];
     const q = sels.length === 1 ? app.stripTags(app.phrase(sels[0].query)) : `${sels.length} sélections : ${sels.map((s) => s.label || '…').join(', ')}`;
-    return [h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
+    const own = (w.params.time || {}).mode;
+    const t = data.time ? h('span', { class: `tchip${own === 'own' ? ' own' : ''}`, title: `${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField })}\n${rangeText(data.range)}${own === 'own' ? '\n(temporalité propre au widget)' : '\n(temporalité du tableau)'}` },
+      `⏱ ${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField }).split(' · ')[1]}`)
+      : own === 'none' && current.time.op !== 'all' ? h('span', { class: 'tchip', title: 'Ce widget ignore la temporalité du tableau' }, '⏱ toutes dates') : null;
+    return [t, h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
   }
 
   // ---------------------------------------------------------------------------
@@ -229,7 +234,7 @@
 
   function newDashboard() {
     formDialog('Nouveau tableau de bord', [{ key: 'title', label: 'Titre', required: true }, { key: 'description', label: 'Description (facultatif)', type: 'textarea' }], (v) => {
-      const d = { id: uid('d'), title: v.title || 'Nouveau tableau', description: v.description, period: { preset: 'all' }, widgets: [] };
+      const d = { id: uid('d'), title: v.title || 'Nouveau tableau', description: v.description, time: { ...OD.time.ALL }, widgets: [] };
       state.items.push(d); save(); app.go(`tableau/${d.id}`); app.toast('Tableau créé');
     }, 'Créer');
   }
@@ -248,7 +253,7 @@
       ['Supprimer ce tableau', 'Définitif sur cet appareil', () => {
         if (!confirm(`Supprimer le tableau « ${d.title} » et ses ${d.widgets.length} widget(s) ?`)) return;
         state.items = state.items.filter((x) => x !== d);
-        if (!state.items.length) state.items.push({ id: uid('d'), title: 'Mon tableau', description: '', period: { preset: 'all' }, widgets: [] });
+        if (!state.items.length) state.items.push({ id: uid('d'), title: 'Mon tableau', description: '', time: { ...OD.time.ALL }, widgets: [] });
         state.activeId = state.items[0].id; current = null; save(); app.go(`tableau/${state.activeId}`); app.toast('Tableau supprimé');
       }, 'danger'],
     ];
@@ -274,7 +279,7 @@
         if (WG().TYPE[w.type].limit && !(w.dataSelection || []).every((s) => s.query && s.query.type)) throw new Error(`widget ${j + 1} sans requête valide`);
         w.id = w.id || uid('w');
       });
-      x.period = x.period || { preset: 'all' };
+      x.time = OD.time.migrate(x.time || x.period); delete x.period;
       x.title = x.title || 'Tableau importé';
       const existing = x.id && byId(x.id);
       if (existing) state.items[state.items.indexOf(existing)] = x; else { x.id = x.id || uid('d'); state.items.push(x); }
@@ -282,6 +287,110 @@
     cache.clear(); save();
     current = null; show(list[list.length - 1].id);
     return list.length;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Temporalité : éditeur partagé (tableau et widget)
+  // ---------------------------------------------------------------------------
+  const pad = (n) => String(n).padStart(2, '0');
+  const localDay = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  function rangeText(r) {
+    if (!r) return 'toutes dates';
+    const f = (d) => d.toLocaleString('fr-FR', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    return `${r.start ? f(r.start) : '…'} → ${r.end ? f(r.end) : 'maintenant'}`;
+  }
+  function defaultsFor(op) {
+    const today = localDay(new Date());
+    return {
+      last: { n: 7, unit: 'days' },
+      gt: { from: { mode: 'rel', n: 30, unit: 'days' } },
+      lt: { to: { mode: 'abs', date: today } },
+      between: { from: { mode: 'abs', date: `${today.slice(0, 8)}01` }, to: { mode: 'rel', n: 0, unit: 'days' } },
+      on: { from: { mode: 'abs', date: today } },
+      all: {},
+    }[op];
+  }
+
+  /** Éditeur de temporalité. t est modifié en place ; autoLabel nomme le champ « auto ». */
+  function timeEditor(t, { autoLabel, onChange = () => {} }) {
+    const box = h('div', { class: 'time-ed' });
+    const changed = () => { onChange(t); draw(); };
+    const unitSel = (obj, key = 'unit') => app.sel(Object.entries(OD.time.UNITS).map(([k, v]) => [k, v[1]]), obj[key] || 'days', (v) => { obj[key] = v; changed(); }, { 'aria-label': 'Unité' });
+    const num = (obj, min = 0) => h('input', { type: 'number', min, step: 1, value: obj.n ?? 0, 'aria-label': 'Nombre', class: 'n', onchange: (e) => { obj.n = Math.max(min, Number(e.target.value) || 0); changed(); } });
+    function valueEd(key, label, { dayOnly = false } = {}) {
+      const v = t[key] || (t[key] = { mode: 'abs', date: localDay(new Date()) });
+      const seg = h('div', { class: 'seg', role: 'group', 'aria-label': `${label} : type de date` },
+        h('button', { type: 'button', 'aria-pressed': String(v.mode !== 'rel'), onclick: () => { if (v.mode === 'rel') { t[key] = { mode: 'abs', date: localDay(OD.time.resolve(v, new Date())) }; changed(); } } }, 'Date précise'),
+        h('button', { type: 'button', 'aria-pressed': String(v.mode === 'rel'), onclick: () => { if (v.mode !== 'rel') { t[key] = { mode: 'rel', n: 1, unit: 'days' }; changed(); } } }, 'Relative à maintenant'));
+      let inputs;
+      if (v.mode === 'rel') {
+        inputs = h('span', { class: 'rel-in' }, 'il y a', num(v), unitSel(v), h('span', { class: 'muted' }, Number(v.n) ? '' : '(= maintenant)'));
+      } else {
+        const [d, tm] = String(v.date || '').split('T');
+        const di = h('input', { type: 'date', value: d || '', 'aria-label': `${label} : date` });
+        const ti = dayOnly ? null : h('input', { type: 'time', value: tm || '', 'aria-label': `${label} : heure (facultative)` });
+        const upd = () => { v.date = di.value ? `${di.value}${ti && ti.value ? `T${ti.value}` : ''}` : ''; changed(); };
+        di.addEventListener('change', upd); if (ti) ti.addEventListener('change', upd);
+        inputs = h('span', { class: 'rel-in' }, di, ti, ti ? h('span', { class: 'muted' }, 'heure facultative') : null);
+      }
+      return h('div', { class: 'time-val' }, h('span', { class: 'lbl' }, label), seg, inputs);
+    }
+    function draw() {
+      const fieldOpts = [...(autoLabel ? [['auto', autoLabel]] : []), ...Object.entries(OD.time.FIELDS)];
+      const rows = [
+        h('div', { class: 'two' },
+          h('label', { class: 'field' }, h('span', {}, 'Date filtrée'), app.sel(fieldOpts, t.field || 'auto', (v) => { t.field = v; changed(); })),
+          h('label', { class: 'field' }, h('span', {}, 'Condition'), app.sel(Object.entries(OD.time.OPS), t.op || 'all', (v) => {
+            ['n', 'unit', 'from', 'to'].forEach((k) => delete t[k]); t.op = v; Object.assign(t, defaultsFor(v)); changed();
+          }))),
+      ];
+      if (t.op === 'last') {
+        rows.push(h('div', { class: 'time-val' }, h('span', { class: 'lbl' }, 'Les derniers'), h('span', { class: 'rel-in' }, num(t, 1), unitSel(t))));
+        rows.push(h('div', { class: 'presets' }, OD.time.PRESETS.map(([n, u]) => h('button', { type: 'button', class: 'facet', 'aria-pressed': String(Number(t.n) === n && t.unit === u), onclick: () => { t.n = n; t.unit = u; changed(); } },
+          `${n} ${OD.time.UNITS[u][n > 1 ? 1 : 0].replace('minutes', 'min').replace('minute', 'min')}`))));
+      }
+      if (t.op === 'gt') rows.push(valueEd('from', 'Après'));
+      if (t.op === 'lt') rows.push(valueEd('to', 'Avant'));
+      if (t.op === 'between') rows.push(valueEd('from', 'Du'), valueEd('to', 'Au'));
+      if (t.op === 'on') rows.push(valueEd('from', 'Le', { dayOnly: true }));
+      const r = OD.time.range(t);
+      rows.push(h('p', { class: 'time-sum' }, h('b', {}, OD.time.describe(t, { fieldLabel: autoLabel })), t.op !== 'all' ? h('span', {}, `Soit actuellement : ${rangeText(r)}`) : null));
+      const ONLY = { published: 'les rapports', first_seen: 'les modes opératoires, campagnes et observations', last_seen: 'les modes opératoires, campagnes et observations' };
+      if (t.op !== 'all' && ONLY[t.field]) rows.push(h('p', { class: 'note', style: 'margin:0' }, `« ${OD.time.FIELDS[t.field]} » n’existe que pour ${ONLY[t.field]} : les widgets sur d’autres types n’auront aucun résultat. ${autoLabel ? `Choisissez plutôt « ${autoLabel} ».` : ''}`));
+      box.replaceChildren(...rows);
+    }
+    draw();
+    return box;
+  }
+
+  function openTimeDialog() {
+    const t = app.clone(current.time);
+    const dlg = h('dialog', { class: 'time-dlg' });
+    dlg.append(h('form', { method: 'dialog' },
+      h('h3', {}, 'Temporalité du tableau de bord'),
+      h('p', { class: 'muted', style: 'margin:0' }, 'S’applique à tous les widgets, sauf ceux qui ont leur propre temporalité. Les dates relatives sont recalculées à chaque rafraîchissement.'),
+      timeEditor(t, { autoLabel: 'Date de référence de chaque widget' }),
+      h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
+        h('button', { class: 'btn ghost', value: 'cancel', type: 'submit' }, 'Annuler'),
+        h('button', { class: 'btn primary', value: 'ok', type: 'submit' }, 'Appliquer'))));
+    document.body.append(dlg);
+    dlg.addEventListener('close', () => { if (dlg.returnValue === 'ok') { current.time = t; save(); renderAll(); } dlg.remove(); });
+    dlg.showModal();
+  }
+
+  function timeSection(w) {
+    const p = w.params;
+    const mode = (p.time && p.time.mode) || 'inherit';
+    const dash = byId(editor.targetId) || current;
+    const opts = [['inherit', `Celle du tableau (${OD.time.describe(dash.time, { fieldLabel: 'date de référence' })})`], ['own', 'Propre à ce widget'], ['none', 'Aucune : ignorer celle du tableau']];
+    const parts = [h('label', { class: 'field' }, h('span', {}, 'Temporalité'), app.sel(opts, mode, (v) => {
+      if (v === 'inherit') delete p.time;
+      else if (v === 'none') p.time = { mode: 'none' };
+      else p.time = { mode: 'own', ...(dash.time.op !== 'all' ? app.clone(dash.time) : { field: 'auto', op: 'last', n: 30, unit: 'days' }) };
+      renderEditor();
+    }))];
+    if (mode === 'own') parts.push(timeEditor(p.time, { autoLabel: 'Date de référence du widget' }));
+    return h('div', { class: 'params' }, parts);
   }
 
   // ---------------------------------------------------------------------------
@@ -330,6 +439,7 @@
           target ? h('label', { class: 'field' }, h('span', {}, 'Tableau de bord'), target) : null),
         T.limit ? dataSection(w, T) : null,
         paramsSection(w, T),
+        T.limit ? timeSection(w) : null,
         sizeRow),
       h('div', { class: 'btn-row wedit-foot' },
         h('button', { type: 'button', class: 'btn ghost', onclick: () => dlg.close() }, 'Annuler'),
@@ -433,7 +543,7 @@
     const p = w.params;
     const fieldWrap = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
     const check = (label, key, def = false) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: p[key] ?? def, onchange: (e) => { p[key] = e.target.checked; } }), label);
-    const dateSel = () => fieldWrap('Date de référence (période et axe)', app.sel(Object.entries(OD.agg.DATE_FIELDS), p.dateField || WG().defaultDateField(w.dataSelection[0]?.query), (v) => { p.dateField = v; }));
+    const dateSel = () => fieldWrap(T.cat === 'timeseries' ? 'Date de l’axe (et de référence)' : 'Date de référence (tri, temporalité « auto »)', app.sel(Object.entries(OD.time.FIELDS), p.dateField || WG().defaultDateField(w.dataSelection[0]?.query), (v) => { p.dateField = v; }));
     const parts = [];
     if (T.cat === 'text') {
       const ta = h('textarea', { rows: 8, class: 'code', 'aria-label': 'Texte Markdown', oninput: (e) => { p.text = e.target.value; prev.innerHTML = WG().markdown(p.text); } });
@@ -469,7 +579,7 @@
         h('div', { class: 'checks' }, Object.entries(WG().ATTRIBUTES).map(([k, l]) => h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: (p.attributes || []).includes(k), onchange: (e) => { p.attributes = e.target.checked ? [...(p.attributes || []), k] : (p.attributes || []).filter((x) => x !== k); } }), l)))));
     }
-    if (T.cat === 'number') parts.push(h('p', { class: 'muted' }, 'Avec une période de tableau de bord, le nombre est comparé à la période précédente de même durée.'));
+    if (T.cat === 'number') parts.push(h('p', { class: 'muted' }, 'Avec une temporalité qui a un début (ex. 7 derniers jours), le nombre est comparé à la période précédente de même durée.'));
     return parts.length ? h('div', { class: 'params' }, parts) : null;
   }
 
@@ -498,18 +608,7 @@
     save();
     $('#dash-select').addEventListener('change', (e) => app.go(`tableau/${e.target.value}`));
     $('#dash-new').addEventListener('click', newDashboard);
-    $('#dash-period').replaceChildren(...Object.entries(WG().PERIODS).map(([k, v]) => h('option', { value: k }, v)));
-    $('#dash-period').addEventListener('change', (e) => {
-      const v = e.target.value;
-      if (v === 'custom') {
-        formDialog('Période personnalisée', [{ key: 'start', label: 'Du', type: 'date', value: current.period.start || '' }, { key: 'end', label: 'Au (inclus)', type: 'date', value: current.period.end || '' }], (r) => {
-          current.period = { preset: 'custom', start: r.start, end: r.end }; save(); renderAll();
-        }, 'Appliquer');
-        renderHeader();
-        return;
-      }
-      current.period = { preset: v }; save(); renderAll();
-    });
+    $('#dash-time').addEventListener('click', openTimeDialog);
     $('#dash-layout').addEventListener('click', () => { layoutMode = !layoutMode; renderHeader(); });
     $('#dash-add').addEventListener('click', () => openEditor(WG().blank('number'), { isNew: true }));
     $('#dash-refresh').addEventListener('click', () => current.widgets.forEach((w) => runWidget(w, true)));

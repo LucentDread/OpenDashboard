@@ -122,7 +122,7 @@
         id: 'd-quartz',
         title: 'Suivi QuartzLoader',
         description: 'Requêtes en profondeur autour du loader QuartzLoader.',
-        period: { preset: 'all' },
+        time: { field: 'auto', op: 'all' },
         widgets: [
           W('w1', 'number', 'MOA confirmés (rapports + relations)', 3, 3, [sel(Q['moa-quartzloader'].query)]),
           W('w2', 'number', 'MOA sans rapport', 3, 3, [sel(Q['moa-not-in-reports'].query)]),
@@ -139,7 +139,7 @@
         id: 'd-panorama',
         title: 'Panorama de la menace',
         description: 'Un exemple de chaque type de widget proposé par OpenCTI.',
-        period: { preset: 'all' },
+        time: { field: 'auto', op: 'all' },
         widgets: [
           W('p1', 'text', 'À propos', 4, 3, [], { text: '## Panorama de la menace\n\nCe tableau montre **chaque type de widget** d’OpenCTI, alimenté par des requêtes en profondeur.\n\n- passez en *mode mise en page* pour déplacer ou redimensionner\n- cliquez une entité pour ouvrir sa fiche' }),
           W('p2', 'number', 'Modes opératoires', 2, 3, [sel(IS)]),

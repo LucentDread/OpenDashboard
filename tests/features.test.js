@@ -11,6 +11,8 @@ require('../js/mock-data.js');
 require('../js/mock-server.js');
 require('../js/engine.js');
 require('../vendor/world-110m.js');
+require('../js/time.js');
+require('../js/widgets.js');
 const OD = globalThis.OD;
 
 async function main() {
@@ -79,6 +81,24 @@ async function main() {
     assert.deepEqual(ts.values, [[1, 0, 1], [0, 1, 0]]);
     assert.deepEqual(OD.agg.timeSeries([a], 'created', 'quarter').keys, ['2026-T1']);
     assert.equal(OD.agg.timeSeries([a], 'created', 'week').keys.length, 8);
+  });
+
+  await check('widgets : temporalité du tableau, propre au widget, ignorée', async () => {
+    const all = (await engine.run({ type: 'Report' })).items;
+    const inQ1 = all.filter((n) => n.published >= '2026-01-01' && n.published < '2026-04-01').length;
+    const w = { type: 'number', dataSelection: [{ query: { type: 'Report' } }], params: { dateField: 'published' } };
+    const q1 = { field: 'auto', op: 'between', from: { mode: 'abs', date: '2026-01-01' }, to: { mode: 'abs', date: '2026-03-31' } };
+    assert.equal((await OD.widgets.compute(w, { engine, time: q1 })).count, inQ1);
+    assert.equal((await OD.widgets.compute({ ...w, params: { ...w.params, time: { mode: 'none' } } }, { engine, time: q1 })).count, all.length);
+    const own = { mode: 'own', field: 'published', op: 'gt', from: { mode: 'abs', date: '2026-04-01' } };
+    const after = all.filter((n) => n.published >= '2026-04-01').length;
+    assert.equal((await OD.widgets.compute({ ...w, params: { time: own } }, { engine, time: q1 })).count, after);
+    // champ forcé par le tableau : création dans la plateforme
+    const created = { field: 'created_at', op: 'lt', to: { mode: 'abs', date: '2025-01-01' } };
+    assert.equal((await OD.widgets.compute(w, { engine, time: created })).count, all.filter((n) => n.created_at < '2025-01-01').length);
+    // axe temporel étendu à toute la période
+    const ts = await OD.widgets.compute({ type: 'vertical-bar', dataSelection: [{ label: 'R', query: { type: 'Report' } }], params: { dateField: 'published', interval: 'month' } }, { engine, time: q1 });
+    assert.deepEqual(ts.keys, ['2026-01', '2026-02', '2026-03']);
   });
 
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

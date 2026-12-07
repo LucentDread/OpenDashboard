@@ -364,6 +364,23 @@ tr.link, li.link, .link { cursor: pointer; }
 .tip-row { display: flex; align-items: center; gap: 6px; white-space: nowrap; }
 .tip-row i { width: 8px; height: 8px; border-radius: 2px; }
 
+/* Temporalité */
+.time-btn { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.time-btn.on { background: var(--accent-soft); border-color: var(--accent); }
+.time-ed { display: grid; gap: 10px; }
+.time-val { display: grid; grid-template-columns: 7ch auto minmax(0, 1fr); gap: 8px; align-items: center; }
+@media (max-width: 560px) { .time-val { grid-template-columns: 1fr; } }
+.time-val .lbl { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
+.rel-in { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 13px; color: var(--ink-2); }
+.rel-in input, .rel-in select { width: auto; }
+.rel-in input.n { width: 9ch; }
+.presets { display: flex; gap: 6px; flex-wrap: wrap; }
+.time-sum { margin: 0; display: grid; gap: 2px; padding: 8px 10px; background: var(--surface-2); border-radius: 6px; font-size: 13px; color: var(--ink-2); }
+.time-sum b { color: var(--ink); font-weight: 600; }
+dialog.time-dlg { width: min(640px, calc(100vw - 24px)); }
+.tchip { color: var(--accent); font-weight: 500; }
+.tchip.own { color: var(--warn); }
+
 /* Éditeur de widget */
 dialog#wedit { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 24px); }
 .wedit { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; gap: 0 !important; padding: 0 !important; max-height: calc(100vh - 26px); }
@@ -508,7 +525,7 @@ dialog textarea { min-height: 260px; }
         <div class="addmenu-list" id="dash-more-list" role="menu" hidden></div>
       </div>
       <span class="spacer"></span>
-      <select id="dash-period" aria-label="Période"></select>
+      <button class="btn time-btn" id="dash-time" type="button" title="Temporalité du tableau de bord">⏱ <span id="dash-time-label">Toutes dates</span></button>
       <span class="range" id="dash-range"></span>
       <button class="btn" id="dash-layout" type="button" aria-pressed="false">Mise en page</button>
       <button class="btn" id="dash-refresh" type="button" aria-label="Tout rafraîchir" title="Tout rafraîchir">↻</button>
@@ -693,6 +710,7 @@ dialog textarea { min-height: 260px; }
 <script src="js/phrase.js"></script>
 <script src="vendor/world-110m.js"></script>
 <script src="js/charts.js"></script>
+<script src="js/time.js"></script>
 <script src="js/widgets.js"></script>
 <script src="js/ui.js"></script>
 <script src="js/dash.js"></script>

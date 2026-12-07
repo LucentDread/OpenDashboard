@@ -35,10 +35,6 @@
   const TYPE = Object.fromEntries(TYPES.map((t) => [t.key, t]));
 
   const INTERVALS = { day: 'Jour', week: 'Semaine', month: 'Mois', quarter: 'Trimestre', year: 'Année' };
-  const PERIODS = {
-    all: 'Toutes dates', '30d': '30 derniers jours', '90d': '90 derniers jours', '6m': '6 derniers mois',
-    '1y': '12 derniers mois', '2y': '2 dernières années', custom: 'Période personnalisée…',
-  };
   const ATTRIBUTES = {
     name: 'Nom', aliases: 'Alias', description: 'Description', entity_type: 'Type', created: 'Créé le', published: 'Publié le',
     created_at: 'Ajouté le', confidence: 'Confiance', createdBy: 'Auteur', objectLabel: 'Libellés', objectMarking: 'Marquages',
@@ -74,29 +70,8 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Période du tableau de bord
+  // Temporalité (voir js/time.js)
   // ---------------------------------------------------------------------------
-  function periodRange(period, now = new Date()) {
-    if (!period || !period.preset || period.preset === 'all') return null;
-    if (period.preset === 'custom') {
-      if (!period.start && !period.end) return null;
-      return { start: period.start ? new Date(period.start) : null, end: period.end ? new Date(`${period.end.slice(0, 10)}T23:59:59.999Z`) : null };
-    }
-    const d = new Date(now);
-    const m = /^(\d+)([dmy])$/.exec(period.preset);
-    if (!m) return null;
-    const n = Number(m[1]);
-    if (m[2] === 'd') d.setUTCDate(d.getUTCDate() - n);
-    if (m[2] === 'm') d.setUTCMonth(d.getUTCMonth() - n);
-    if (m[2] === 'y') d.setUTCFullYear(d.getUTCFullYear() - n);
-    return { start: d, end: null };
-  }
-  function previousRange(r, now = new Date()) {
-    if (!r || !r.start) return null;
-    const end = r.end || now;
-    const len = end - r.start;
-    return { start: new Date(r.start - len), end: new Date(r.start - 1) };
-  }
   /** Ajoute la période comme condition de date à la requête (filtrée côté OpenCTI). */
   function applyPeriod(query, range, field) {
     if (!range) return query;
@@ -124,7 +99,14 @@
     return OD.agg.groupBy(items, attr);
   }
 
-  async function compute(w, { engine, period, now }) {
+  /** Champ de date filtré : celui de la temporalité, ou la date de référence du widget (« auto »). */
+  function timeField(w, t) {
+    const p = w.params || {};
+    if (t && t.field && t.field !== 'auto') return t.field;
+    return p.dateField || defaultDateField(w.dataSelection && w.dataSelection[0] && w.dataSelection[0].query);
+  }
+
+  async function compute(w, { engine, time, now = new Date() }) {
     const T = TYPE[w.type];
     const p = w.params || {};
     const stats = { requests: 0, ms: 0, truncated: false };
@@ -132,16 +114,18 @@
     const sels = (w.dataSelection || []).slice(0, T.limit);
     if (!sels.length) throw new Error('aucune sélection de données');
     const field = p.dateField || defaultDateField(sels[0].query);
-    const range = periodRange(period, now);
+    const t = OD.time.effective(w, time);
+    const tField = timeField(w, t);
+    const range = OD.time.range(t, now);
     const t0 = performance.now();
     const run = async (q, r = range) => {
-      const res = await engine.run(applyPeriod(q, r, field));
+      const res = await engine.run(applyPeriod(q, r, tField));
       stats.requests += res.stats.requests + 0;
       return res;
     };
     let data;
     if (T.cat === 'number') {
-      const [cur, prev] = await Promise.all([run(sels[0].query), range && range.start ? run(sels[0].query, previousRange(range, now)) : null]);
+      const [cur, prev] = await Promise.all([run(sels[0].query), range && range.start ? run(sels[0].query, OD.time.previous(range, now)) : null]);
       data = { count: cur.items.length, prev: prev ? prev.items.length : null, items: cur.items };
     } else if (T.cat === 'list') {
       const res = await run(sels[0].query);
@@ -159,7 +143,7 @@
       data = { entity: res.items[0] || null, count: res.items.length };
     } else if (T.cat === 'timeseries') {
       const results = await Promise.all(sels.map((s) => run(s.query)));
-      const ts = OD.agg.timeSeries(results.map((r) => r.items), field, p.interval || 'month');
+      const ts = OD.agg.timeSeries(results.map((r) => r.items), field, p.interval || 'month', field === tField ? range : null);
       data = { keys: ts.keys, series: ts.values.map((values, i) => ({ label: sels[i].label || `Série ${i + 1}`, values })) };
     } else if (T.cat === 'distribution') {
       const results = await Promise.all(sels.map((s) => run(s.query)));
@@ -175,7 +159,7 @@
       }
     }
     stats.ms = Math.round(performance.now() - t0);
-    return { ...data, stats, range };
+    return { ...data, stats, range, time: t, timeField: tField };
   }
 
   // ---------------------------------------------------------------------------
@@ -285,5 +269,5 @@
     }
   }
 
-  OD.widgets = { TYPES, TYPE, INTERVALS, PERIODS, ATTRIBUTES, blank, migrate, compute, render, markdown, periodRange, applyPeriod, defaultDateField };
+  OD.widgets = { TYPES, TYPE, INTERVALS, ATTRIBUTES, blank, migrate, compute, render, markdown, applyPeriod, defaultDateField, timeField };
 })(typeof window !== 'undefined' ? window : globalThis);

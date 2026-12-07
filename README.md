@@ -116,7 +116,7 @@ Un clic sur une entité dans un widget ouvre aussi sa fiche.
 
 Plusieurs tableaux de bord, chacun avec :
 
-- titre, description et période (30 jours, 12 mois… ou personnalisée) appliquée à tous ses widgets ;
+- titre, description et **temporalité** appliquée à tous ses widgets (voir plus bas) ;
 - mise en page libre sur une grille de 12 colonnes : en mode « Mise en page », on déplace un widget par sa poignée ⠿ et on le redimensionne par son coin (souris ou doigt) ;
 - duplication, copie d’un widget vers un autre tableau, export et import JSON (un tableau ou tous).
 
@@ -125,19 +125,36 @@ Les **18 visualisations d’OpenCTI 6.7** sont disponibles, avec les mêmes limi
 | Type | Sélections | Paramètres |
 |---|---|---|
 | Nombre | 1 | comparaison avec la période précédente |
-| Liste, Chronologie | 1 | date de tri |
+| Liste, Chronologie | 1 | date de tri ; la Chronologie est, comme dans OpenCTI, une liste d’entités sur une frise |
 | Liste (répartition), Anneau, Radar, Aire polaire, Nuage de mots | 1 | attribut de répartition |
 | Barres horizontales | 2 | attribut de répartition |
 | Treemap | 1 | attribut, une couleur par case |
 | Carte | 1 | relation vers les pays, ou requête sur des pays |
-| Barres verticales, Courbes, Aires, Carte de chaleur | 5 | date, intervalle (jour → année), empilé, légende |
+| Barres verticales, Courbes, Aires, Carte de chaleur | 5 | comptage dans le temps : date de l’axe, intervalle (jour, semaine, mois, trimestre, année), empilé, légende |
 | Favoris | 1 | favoris OpenCTI (`bookmarks`) restreints par la requête |
 | Texte | 0 | Markdown |
 | Attribut | 1 | attributs de la première entité |
 
 Chaque sélection de données est une requête en profondeur, modifiable dans l’explorateur. La répartition peut porter sur un attribut ou sur l’**entité liée par une relation** (ex. pays ciblés par les MOA, techniques utilisées par les malwares). C’est l’équivalent de la perspective « relations » d’OpenCTI, appliqué au résultat d’une requête en profondeur.
 
+Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
+
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais.
+
+### Temporalité
+
+Comme les filtres de date d’OpenCTI, une temporalité se règle :
+
+- **sur le tableau** (bouton ⏱) : elle s’applique à tous ses widgets ;
+- **sur un widget** (éditeur du widget) : celle du tableau, une temporalité propre, ou aucune.
+
+On choisit :
+
+- **la date filtrée** : création dans la plateforme (`created_at`), création originale STIX (`created`), publication, mise à jour, modification STIX, première ou dernière observation. Pour le tableau, « date de référence de chaque widget » laisse chaque widget utiliser la sienne ;
+- **la condition** : les N dernières minutes, heures, jours, semaines, mois ou années ; après ; avant ; entre deux dates ; ou un jour précis ;
+- **chaque borne** : une date précise (heure facultative) ou une date relative à maintenant (« il y a 3 heures »).
+
+Les dates relatives sont recalculées à chaque exécution. OpenCTI reçoit des dates ISO ordinaires (`gte` / `lte`), ajoutées à la requête du widget. Sur une période qui a un début, le widget Nombre affiche l’écart avec la période précédente de même durée, et les graphiques temporels couvrent toute la période.
 
 Les tableaux sont gardés dans le navigateur (`localStorage`). Un tableau d’une version antérieure du POC est converti automatiquement.
 
@@ -147,7 +164,8 @@ Les tableaux sont gardés dans le navigateur (`localStorage`). Un tableau d’un
 index.html            page, styles
 js/engine.js          moteur : transport, compilation du DSL, exécution, agrégations
 js/ui.js              socle de l’interface : explorateur, journal, réglages, routage
-js/dash.js            tableaux de bord : gestion, mise en page, éditeur de widget
+js/dash.js            tableaux de bord : gestion, mise en page, temporalité, éditeur de widget
+js/time.js            temporalité : dates relatives ou précises, intervalles, résumés
 js/widgets.js         catalogue des 18 widgets, calcul des données, rendu
 js/charts.js          graphiques SVG sans dépendance (anneau, radar, treemap, carte…)
 js/search.js          page Recherche et fiche entité
@@ -159,7 +177,7 @@ js/mock-data.js       jeu de données fictif
 js/opencti-relations.js  table des relations OpenCTI 6.7.7 (générée, repli hors ligne)
 vendor/               graphql-js 16.9.0 (mock uniquement), polices IBM Plex (OFL), fond de carte (Natural Earth)
 tools/serve.js        serveur local + relais /graphql
-tests/                tests du moteur, des fonctions de tableaux de bord et de recherche, et des phrases (npm test)
+tests/                tests du moteur, des tableaux de bord, de la recherche, de la temporalité et des phrases (npm test)
 ```
 
 ## Développement
