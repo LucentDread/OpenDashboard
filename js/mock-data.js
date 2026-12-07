@@ -234,12 +234,13 @@
 
     // Rapports du scénario
     const ids = (...names) => names.map((n) => byName[n].id);
-    const report = (name, objectNames, extra = {}) => add('Report', name, {
-      report_types: extra.report_types || ['threat-report'], published: extra.published || date(2025, 2026),
+    // Comme OpenCTI : la date de création STIX d'un rapport est sa date de publication.
+    const report = (name, objectNames, extra = {}) => { const published = extra.published || date(2025, 2026); return add('Report', name, {
+      created: published, report_types: extra.report_types || ['threat-report'], published,
       objects: ids(...objectNames), createdBy: extra.createdBy || anyAuthor(), labels: (extra.labels || []).map((l) => L[l]),
       markings: [extra.marking ? M[extra.marking] : M['TLP:AMBER']],
       description: extra.description || null,
-    });
+    }); };
     report("QuartzLoader : nouvelle chaîne d'infection via fichiers ISO", ['Crimson Heron', 'Glass Viper', 'Spearphishing Attachment', 'France'],
       { labels: ['loader', 'phishing'], createdBy: A['CERT-Lumen'], published: '2026-03-12T09:00:00.000Z' });
     report('Analyse technique de QuartzLoader v3', ['QuartzLoader', 'Tidal Fox', 'PetalRAT', 'Obfuscated Files or Information'],
@@ -301,7 +302,7 @@
 
     // Vocabulaires (listes ouvertes OpenCTI) : valeurs par défaut + valeurs utilisées dans le jeu.
     const VOCAB = {
-      report_types_ov: ['threat-report', 'internal-report', 'malware-analysis', 'attack-pattern', 'campaign', 'indicator', 'threat-actor', 'vulnerability'],
+      report_types_ov: ['threat-report', 'internal-report'],
       attack_motivation_ov: ['accidental', 'coercion', 'dominance', 'ideology', 'notoriety', 'organizational-gain', 'personal-gain', 'personal-satisfaction', 'revenge', 'unpredictable'],
       attack_resource_level_ov: ['club', 'contest', 'government', 'individual', 'organization', 'team'],
       malware_type_ov: ['adware', 'backdoor', 'bot', 'bootkit', 'ddos', 'downloader', 'dropper', 'exploit-kit', 'keylogger', 'ransomware', 'remote-access-trojan', 'resource-exploitation', 'rogue-security-software', 'rootkit', 'screen-capture', 'spyware', 'trojan', 'unknown', 'virus', 'webshell', 'wiper', 'worm'],

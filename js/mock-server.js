@@ -219,6 +219,9 @@
       const keys = Array.isArray(f.key) ? f.key : [f.key];
       return keys.some((key) => {
         if (key === 'regardingOf') return regardingOf(o, f);
+        // Comme OpenCTI 6.7 : « ids » n'accepte pas le mode and, et ignore not_eq (la négation passe par « id »).
+        if (key === 'ids' && f.mode === 'and' && (f.values || []).length > 1) throw new Error("Unsupported filter: 'And' operator between values of a filter with key = 'ids' is not supported");
+        if (key === 'ids' && NEGATIVE.has(op)) return true;
         const attrs = valuesOf(o, key);
         if (op === 'nil') return attrs.length === 0 || attrs.every((a) => a === '' || a === null);
         if (op === 'not_nil') return attrs.length > 0 && attrs.some((a) => a !== '' && a !== null);
@@ -345,7 +348,8 @@
         ...o,
         __typename: TYPE_NAMES[o.entity_type],
         is_inferred: false,
-        representative: { main: o.name, secondary: o.description || null },
+        // Comme OpenCTI : les techniques ATT&CK sont représentées par « [ID MITRE] nom ».
+        representative: { main: o.x_mitre_id ? `[${o.x_mitre_id}] ${o.name}` : o.name, secondary: o.description || null },
         createdBy: () => view(db.byId.get(o.createdBy)),
         objectLabel: () => (o.labels || []).map((id) => view(db.byId.get(id))),
         objectMarking: () => (o.markings || []).map((id) => view(db.byId.get(id))),

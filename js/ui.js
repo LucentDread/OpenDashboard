@@ -96,18 +96,13 @@
   const noun = (t, n = 2) => OD.phrase.noun(t, n === 1 ? 1 : 2);
   const phrase = (q) => OD.phrase.query(q, { html: true });
   const CONTAINER_TYPES = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
-  const FIELDS = [
-    ['name', 'Nom'], ['alias', 'Alias'], ['description', 'Description'], ['confidence', 'Confiance (0-100)'],
-    ['created', 'Date de création'], ['published', 'Date de publication'], ['created_at', 'Ajouté à la plateforme'],
-    ['primary_motivation', 'Motivation principale'], ['report_types', 'Type de rapport'], ['x_mitre_id', 'ID MITRE'],
-    ['malware_types', 'Type de malware'], ['resource_level', 'Niveau de ressources'], ['tool_types', 'Type d’outil'],
-    ['threat_actor_types', 'Type d’acteur'], ['context', 'Contexte (grouping)'], ['entity_type', 'Type d’entité'],
-  ];
+  // Libellés : js/labels.js (mêmes noms que dans OpenCTI)
+  const L = OD.LABELS.label;
+  const FIELDS = ['name', 'alias', 'description', 'confidence', 'created', 'published', 'created_at', 'updated_at', 'modified',
+    'first_seen', 'last_seen', 'primary_motivation', 'report_types', 'x_mitre_id', 'malware_types', 'resource_level', 'tool_types',
+    'threat_actor_types', 'context', 'entity_type'].map((k) => [k, L(k)]);
   // Champs à valeurs ouvertes (vocabulaires OpenCTI) → catégorie de vocabulaire
-  const VOCAB_FIELDS = {
-    report_types: 'report_types_ov', primary_motivation: 'attack_motivation_ov', resource_level: 'attack_resource_level_ov',
-    malware_types: 'malware_type_ov', tool_types: 'tool_types_ov', threat_actor_types: 'threat_actor_group_type_ov', context: 'grouping_context_ov',
-  };
+  const VOCAB_FIELDS = OD.LABELS.VOCAB_FIELDS;
   const DATE_KEYS = new Set(['created', 'published', 'created_at', 'modified', 'updated_at', 'first_seen', 'last_seen']);
   const OPS = [
     ['eq', 'est'], ['not_eq', 'n’est pas'], ['contains', 'contient'], ['not_contains', 'ne contient pas'],
@@ -621,11 +616,11 @@
     const showPublished = items.some((n) => n.published);
     const table = h('table', {},
       h('thead', {}, h('tr', {},
-        h('th', {}, 'Nom'), h('th', {}, 'Type'),
-        compact ? null : h('th', {}, 'Auteur'),
-        compact ? null : h('th', {}, 'Libellés'),
-        h('th', {}, 'Marquage'),
-        compact ? null : h('th', {}, showPublished ? 'Publié' : 'Créé'))),
+        h('th', {}, L('name')), h('th', {}, L('entity_type')),
+        compact ? null : h('th', {}, L('createdBy')),
+        compact ? null : h('th', {}, L('objectLabel')),
+        h('th', {}, L('objectMarking')),
+        compact ? null : h('th', {}, L(showPublished ? 'published' : 'created')))),
       h('tbody', {}, rows.map((n) => h('tr', {},
         h('td', { class: 'name' }, n.name || n.representative?.main,
           n.aliases && n.aliases.length ? h('small', {}, n.aliases.join(', ')) : n.x_mitre_id ? h('small', {}, n.x_mitre_id) : null),
@@ -801,9 +796,20 @@
     $('#save-widget').textContent = seriesEdit ? 'Valider la requête du widget' : 'Enregistrer comme widget';
   }
 
+  /**
+   * Adresse de la page d'une entité dans l'interface OpenCTI (null en mode mock).
+   * /dashboard/id/<id> est la route d'OpenCTI qui redirige vers la bonne page selon le type.
+   * URL vide : même serveur que la page (nginx d'OpenCTI, ou tools/serve.js qui redirige /dashboard).
+   */
+  function openctiLink(id) {
+    if (settings.mode !== 'live' || !id) return null;
+    return `${(settings.url || '').replace(/\/+$/, '')}/dashboard/id/${encodeURIComponent(id)}`;
+  }
+
   const app = {
+    openctiLink,
     h, $, $$, store, clone, toast, copy, picker, sel, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
-    resultsTable, tlpChip, fmtDate, go, TYPES, FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
+    resultsTable, tlpChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
     currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,
     exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(); go('explorateur'); runExplorer(); },
   };
