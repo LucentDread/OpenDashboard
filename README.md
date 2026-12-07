@@ -10,7 +10,7 @@ OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résu
 
 C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
 
-Version actuelle : **0.1.0** (premier POC utilisable, voir [CHANGELOG.md](CHANGELOG.md)).
+Version actuelle : **0.2.0** (validée sur une instance OpenCTI 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
 
 ## Ce que fait l’outil
 
@@ -37,10 +37,10 @@ Il n’y a **rien à installer** pour l’utiliser : pas de `npm install`, pas d
 
 ### 1. Récupérer la release
 
-Télécharger `opendashboard-0.1.0.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
+Télécharger `opendashboard-0.2.0.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
 
 ```
-opendashboard-0.1.0/
+opendashboard-0.2.0/
   index.html        la page
   config.js         réglages par défaut du déploiement (à adapter)
   js/  vendor/      scripts, polices, fond de carte, graphql-js (mock)
@@ -48,7 +48,7 @@ opendashboard-0.1.0/
   README.md  CHANGELOG.md
 ```
 
-Le contenu de l’archive est identique au dépôt au tag `v0.1.0` ; un `git clone` puis `git checkout v0.1.0` convient aussi.
+Le contenu de l’archive est identique au dépôt au tag `v0.2.0` ; un `git clone` puis `git checkout v0.2.0` convient aussi.
 
 ### 2. Choisir comment servir la page
 
@@ -178,11 +178,11 @@ L’onglet **Recherche** sert uniquement à retrouver une entité :
 
 - recherche plein texte (nom, alias, description), comme la barre de recherche d’OpenCTI ;
 - facettes par type, comptées par `stixCoreObjectsDistribution` ;
-- filtres libellés, marquages, auteurs et date de création, avec tri et pagination ;
+- filtres libellés, marquages, auteurs, date de création originale, et tout attribut à vocabulaire (motivation première, types de rapport, type de code malveillant, niveau de ressource…), avec tri et pagination. Les valeurs proposées sont **lues dans l’instance** (ou dans le mock) : marquages TLP et PAP, libellés, valeurs de vocabulaire avec leur nombre d’usages ;
 - fiche de l’entité : attributs, relations groupées par type et par sens, conteneurs qui la contiennent ;
 - depuis la fiche, ouverture dans l’explorateur des entités liées ou des rapports qui la contiennent, et lien vers OpenCTI en mode instance.
 
-Un clic sur une entité dans un widget ouvre aussi sa fiche.
+Un clic sur une entité dans un widget (ligne de liste, favori, part d’une répartition par entité liée…) ouvre **sa page dans OpenCTI**, dans un nouvel onglet, via la route `/dashboard/id/<id>` d’OpenCTI. L’adresse utilisée est l’URL des Réglages ; si elle est vide, c’est le serveur de la page (nginx d’OpenCTI, ou `tools/serve.js`, qui redirige `/dashboard/…` vers l’instance). En mode mock, le clic ouvre la fiche de l’onglet Recherche.
 
 ## Tableaux de bord
 
@@ -222,7 +222,7 @@ Comme les filtres de date d’OpenCTI, une temporalité se règle :
 
 On choisit :
 
-- **la date filtrée** : création dans la plateforme (`created_at`), création originale STIX (`created`), publication, mise à jour, modification STIX, première ou dernière observation. Pour le tableau, « date de référence de chaque widget » laisse chaque widget utiliser la sienne ;
+- **la date filtrée** : date de création de la plate-forme (`created_at`), date de création originale (`created`), date de publication, date de modification (`updated_at`), date de modification originale (`modified`), première ou dernière observation. Ce sont les libellés d’OpenCTI. Pour le tableau, « date de référence de chaque widget » laisse chaque widget utiliser la sienne ;
 - **la condition** : les N dernières minutes, heures, jours, semaines, mois ou années ; après ; avant ; entre deux dates ; ou un jour précis ;
 - **chaque borne** : une date précise (heure facultative) ou une date relative à maintenant (« il y a 3 heures »).
 
@@ -235,6 +235,7 @@ Les tableaux sont gardés dans le navigateur (`localStorage`). Un tableau d’un
 ```
 index.html            page, styles
 config.js             réglages par défaut du déploiement
+js/labels.js          libellés des champs (ceux de l’interface française d’OpenCTI 6.7.7), source unique
 js/engine.js          moteur : transport, compilation du DSL, exécution, agrégations
 js/ui.js              socle de l’interface : explorateur, journal, réglages, routage
 js/dash.js            tableaux de bord : gestion, mise en page, temporalité, éditeur de widget
@@ -250,6 +251,7 @@ js/mock-data.js       jeu de données fictif
 js/opencti-relations.js  table des relations OpenCTI 6.7.7 (générée, repli hors ligne)
 vendor/               graphql-js 16.9.0 (mock), polices IBM Plex (OFL), fond de carte (Natural Earth)
 tools/serve.js        mini-serveur + relais /graphql (production facultative)
+tools/opencti-local/  OpenCTI 6.7.7 en Docker + chargement du jeu du mock (tests)
 tools/                générateurs (artefact, vendor, polices, carte, relations, archive de release)
 tests/                tests du moteur, des tableaux de bord, de la recherche, de la temporalité et des phrases
 ```
@@ -261,6 +263,7 @@ Node 18 ou plus.
 ```bash
 npm install
 npm test                 # moteur, widgets, recherche, temporalité, phrases (sur le mock)
+npm run test:live        # compare le mock et une instance OpenCTI 6.7.7 locale (voir tools/opencti-local)
 npm start                # = node tools/serve.js
 npm run package          # dist/opendashboard-<version>.zip et .tar.gz (archive de release)
 npm run build:artifact   # dist/artifact.html pour la publication en aperçu claude.ai
@@ -274,7 +277,16 @@ Publier une version : mettre à jour `version` dans `package.json` et `CHANGELOG
 
 ## Points à valider sur une vraie instance
 
-Le mock reprend les noms exacts du schéma 6.7.7 (types, arguments, clés de filtre `objects`, `regardingOf`, `ids`, `objectLabel`…). Sa sémantique reste une approximation. À vérifier en priorité :
+Le mock reprend les noms exacts du schéma 6.7.7 (types, arguments, clés de filtre `objects`, `regardingOf`, `ids`, `objectLabel`…).
+
+**Validé sur OpenCTI 6.7.7** (`tools/opencti-local`, `npm run test:live`) avec le même jeu de données : les requêtes d'exemple, tous les widgets des tableaux par défaut, la recherche, la fiche entité, les favoris et les suggestions donnent le même résultat sur le mock et sur l'instance. Les seules différences restantes sont la date de création de la plate-forme (`created_at`), la recherche plein texte d'OpenCTI (par mots, avec Elasticsearch) et les marquages PAP / TLP:AMBER+STRICT propres à OpenCTI. Cette comparaison a corrigé :
+
+- la négation sur une liste d'identifiants (« absents de tout rapport ») : OpenCTI refuse `ids` + `not_eq` en mode `and` et l'ignore en mode `or`, donc le moteur utilise la clé `id` ;
+- le mock : techniques représentées par « [T1059.001] PowerShell », `created` d'un rapport égal à sa date de publication, vocabulaires par défaut d'OpenCTI.
+
+Les valeurs absentes d'un vocabulaire (ex. `primary_motivation: espionage`) sont **supprimées sans erreur** par OpenCTI à l'écriture. Ce n'est pas un problème de requête, mais il faut en tenir compte quand on filtre sur ces champs.
+
+Restent à vérifier sur une instance de production :
 
 - **`regardingOf`** : il n’est utilisé que pour « Lié à » sans contrainte de sens, car ce filtre OpenCTI ignore le sens. L’exclusion passe par l’opérateur porté par la valeur `id`, comme dans `database/engine.js`. En cas d’erreur ou de résultats inattendus, passer en « Parcours des relations » dans les Réglages. Cette stratégie n’utilise que `stixCoreRelationships(fromOrToId | fromId | toId, relationship_type)`.
 - **Droits** : `vocabularies`, `labels` et `markingDefinitions` demandent les capacités KNOWLEDGE (ou équivalentes) côté OpenCTI. Un jeton trop restreint vide les listes proposées, mais les requêtes fonctionnent toujours.

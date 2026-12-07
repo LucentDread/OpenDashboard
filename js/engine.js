@@ -36,6 +36,8 @@
 (function (root) {
   'use strict';
   const OD = (root.OD = root.OD || {});
+  if (!OD.LABELS && typeof require === 'function') require('./labels.js');
+  const L = (k) => OD.LABELS.label(k);
 
   const NONE = '00000000-0000-0000-0000-000000000000';
 
@@ -475,6 +477,9 @@
     }
 
     idFilter(key, ids, negate) {
+      // OpenCTI 6.7 refuse « ids » + not_eq en mode and, et l'ignore en mode or :
+      // la négation sur des identifiants passe par la clé « id ».
+      if (negate && key === 'ids') key = 'id';
       return { key: [key], values: ids.length ? ids : [NONE], operator: negate ? 'not_eq' : 'eq', mode: negate ? 'and' : 'or' };
     }
 
@@ -672,28 +677,20 @@
   // Agrégations pour les widgets
   // ---------------------------------------------------------------------------
   const GROUP_BY = {
-    entity_type: { label: 'Type', get: (n) => [n.entity_type] },
-    author: { label: 'Auteur', get: (n) => [n.createdBy?.name || '(aucun)'] },
-    label: { label: 'Libellé', get: (n) => (n.objectLabel?.length ? n.objectLabel.map((l) => l.value) : ['(aucun)']) },
-    marking: { label: 'Marquage', get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
-    report_types: { label: 'Type de rapport', get: (n) => (n.report_types?.length ? n.report_types : ['(aucun)']) },
-    motivation: { label: 'Motivation', get: (n) => [n.primary_motivation || '(aucune)'] },
-    resource_level: { label: 'Niveau de ressources', get: (n) => [n.resource_level || '(n/a)'] },
-    malware_types: { label: 'Type de malware', get: (n) => (n.malware_types?.length ? n.malware_types : ['(aucun)']) },
-    threat_actor_types: { label: 'Type d’acteur', get: (n) => (n.threat_actor_types?.length ? n.threat_actor_types : ['(aucun)']) },
-    created_year: { label: 'Année de création', get: (n) => [(n.created || n.created_at || '').slice(0, 4) || '(n/a)'] },
-    confidence: { label: 'Confiance', get: (n) => [n.confidence == null ? '(n/a)' : `${Math.floor(n.confidence / 20) * 20}–${Math.floor(n.confidence / 20) * 20 + 19}`] },
+    entity_type: { label: L('entity_type'), get: (n) => [n.entity_type] },
+    author: { label: L('createdBy'), get: (n) => [n.createdBy?.name || '(aucun)'] },
+    label: { label: L('objectLabel'), get: (n) => (n.objectLabel?.length ? n.objectLabel.map((l) => l.value) : ['(aucun)']) },
+    marking: { label: L('objectMarking'), get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
+    report_types: { label: L('report_types'), get: (n) => (n.report_types?.length ? n.report_types : ['(aucun)']) },
+    motivation: { label: L('primary_motivation'), get: (n) => [n.primary_motivation || '(aucune)'] },
+    resource_level: { label: L('resource_level'), get: (n) => [n.resource_level || '(n/a)'] },
+    malware_types: { label: L('malware_types'), get: (n) => (n.malware_types?.length ? n.malware_types : ['(aucun)']) },
+    threat_actor_types: { label: L('threat_actor_types'), get: (n) => (n.threat_actor_types?.length ? n.threat_actor_types : ['(aucun)']) },
+    created_year: { label: `${L('created')} (année)`, get: (n) => [(n.created || '').slice(0, 4) || '(n/a)'] },
+    confidence: { label: L('confidence'), get: (n) => [n.confidence == null ? '(n/a)' : `${Math.floor(n.confidence / 20) * 20}–${Math.floor(n.confidence / 20) * 20 + 19}`] },
   };
 
-  const DATE_FIELDS = {
-    created: 'Création (STIX)',
-    created_at: 'Création (plateforme)',
-    published: 'Publication',
-    updated_at: 'Mise à jour',
-    modified: 'Modification (STIX)',
-    first_seen: 'Première observation',
-    last_seen: 'Dernière observation',
-  };
+  const DATE_FIELDS = Object.fromEntries(OD.LABELS.DATE_FIELDS.map((k) => [k, L(k)]));
 
   function groupBy(items, key) {
     const g = GROUP_BY[key] || GROUP_BY.entity_type;

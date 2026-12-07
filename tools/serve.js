@@ -42,6 +42,11 @@ const server = http.createServer((req, res) => {
     up.on('error', (e) => { res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(`Relais vers ${target} impossible : ${e.message}`); });
     return req.pipe(up);
   }
+  // Liens « ouvrir dans OpenCTI » (/dashboard/id/<id>) : redirection vers l'interface de l'instance.
+  if (target && /^\/dashboard(\/|$)/.test(req.url)) {
+    res.writeHead(302, { Location: new URL(req.url, target).href });
+    return res.end();
+  }
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   const file = path.normalize(path.join(root, rel === '/' ? 'index.html' : rel));
   if (!file.startsWith(root) || file.includes(`${path.sep}node_modules${path.sep}`)) { res.writeHead(403); return res.end(); }

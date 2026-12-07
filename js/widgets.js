@@ -10,6 +10,8 @@
 (function (root) {
   'use strict';
   const OD = (root.OD = root.OD || {});
+  if (!OD.LABELS && typeof require === 'function') require('./labels.js');
+  const L = (k) => OD.LABELS.label(k);
 
   // Même liste, mêmes clés et mêmes limites de sélections que widgetUtils.tsx d'OpenCTI 6.7.7
   const TYPES = [
@@ -35,12 +37,9 @@
   const TYPE = Object.fromEntries(TYPES.map((t) => [t.key, t]));
 
   const INTERVALS = { day: 'Jour', week: 'Semaine', month: 'Mois', quarter: 'Trimestre', year: 'Année' };
-  const ATTRIBUTES = {
-    name: 'Nom', aliases: 'Alias', description: 'Description', entity_type: 'Type', created: 'Créé le', published: 'Publié le',
-    created_at: 'Ajouté le', confidence: 'Confiance', createdBy: 'Auteur', objectLabel: 'Libellés', objectMarking: 'Marquages',
-    malware_types: 'Types de malware', primary_motivation: 'Motivation', resource_level: 'Ressources', report_types: 'Type de rapport',
-    x_mitre_id: 'ID MITRE', first_seen: 'Première observation', last_seen: 'Dernière observation', threat_actor_types: 'Type d’acteur',
-  };
+  const ATTRIBUTES = Object.fromEntries(['name', 'aliases', 'description', 'entity_type', 'created', 'published', 'created_at', 'confidence',
+    'createdBy', 'objectLabel', 'objectMarking', 'malware_types', 'primary_motivation', 'resource_level', 'report_types', 'x_mitre_id',
+    'first_seen', 'last_seen', 'threat_actor_types'].map((k) => [k, L(k)]));
 
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const CONTAINERS = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
