@@ -19,6 +19,10 @@
 - Nouveau filtre **Type d’entité** (plusieurs types, avec le nombre de résultats de chacun) à la place des bulles de types.
 - Nouveaux filtres **Lié à une entité** (secteur, pays, mode opératoire…) et **Contenu dans un rapport**, avec « exclure ».
 
+### Confort
+- Champs à choix multiples : en quittant le champ (clic ailleurs, Tab), le texte de recherche s’efface et seules les bulles restent.
+- Puces de marquage TLP : texte centré verticalement.
+
 ### Nouveautés
 - **Relations citées dans les rapports** : nouvelle dimension « entité au bout d’une relation citée » pour la carte, les répartitions et la mesure « Compter ». Exemple : pays ciblés (`targets`) d’après les seules relations des rapports filtrés, au lieu des relations de toute la plateforme. La carte propose aussi les pays **contenus** dans les résultats.
 - **Condition « Cite une relation… »** (`citesRelation`) : conteneurs qui citent une relation, avec source et cible en sous-requêtes. Exemple : rapports qui citent « mode opératoire → targets → France ».

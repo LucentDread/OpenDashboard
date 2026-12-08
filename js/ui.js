@@ -409,12 +409,22 @@
       if (id === reqId) renderList();
     }
     function open() { if (!list.hidden) return; closePickers(root); list.hidden = false; root.classList.add('open'); refresh(); }
-    function close() { list.hidden = true; root.classList.remove('open'); }
+    // En quittant le champ, le texte de recherche s'efface : seules les bulles restent,
+    // et on peut ajouter une valeur sans d'abord effacer l'ancienne saisie.
+    function close() {
+      list.hidden = true; root.classList.remove('open');
+      if (input.value) { input.value = ''; renderChips(); opts = []; }
+    }
     root._close = close;
     // Le focus passe à un autre champ (Tab…) : on referme. Les clics dans la liste ne retirent pas le focus.
     // Échap ferme la liste, pas la fenêtre (dialogue de l'éditeur de widget) qui la contient.
     root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); close(); input.blur(); } });
-    root.addEventListener('focusout', (e) => { if (e.relatedTarget && !root.contains(e.relatedTarget)) close(); });
+    root.addEventListener('focusout', (e) => {
+      const to = e.relatedTarget;
+      if (to && !root.contains(to)) close();
+      // Tab vers le bouton « copier » : on quitte aussi la saisie
+      else if (to === copyBtn && input.value) { input.value = ''; renderChips(); close(); }
+    });
     input.addEventListener('focus', open);
     input.addEventListener('click', open);
     input.addEventListener('input', () => { list.hidden = false; clearTimeout(timer); timer = setTimeout(refresh, 180); });
