@@ -602,6 +602,11 @@
     const { w } = editor;
     const T = WG().TYPE[w.type];
     const dlg = $('#wedit');
+    // Le contenu est reconstruit à chaque changement : on garde la position de défilement
+    // et le champ actif, pour ne pas renvoyer l'utilisateur en haut du panneau.
+    const oldBody = dlg.querySelector('.wedit-body');
+    const scroll = oldBody ? oldBody.scrollTop : 0;
+    const active = document.activeElement && dlg.contains(document.activeElement) ? document.activeElement.getAttribute('aria-label') : null;
     const btn = (t) => h('button', {
       type: 'button', role: 'radio', 'aria-checked': String(t.key === w.type), title: t.name,
       onclick: () => changeType(t.key),
@@ -639,6 +644,12 @@
       h('div', { class: 'btn-row wedit-foot' },
         h('button', { type: 'button', class: 'btn ghost', onclick: () => dlg.close() }, 'Annuler'),
         h('button', { type: 'button', class: 'btn primary', onclick: commitEditor }, editor.isNew ? 'Ajouter au tableau' : 'Enregistrer'))));
+    const body2 = dlg.querySelector('.wedit-body');
+    if (body2 && scroll) body2.scrollTop = scroll;
+    if (active) {
+      const el = [...dlg.querySelectorAll('[aria-label]')].find((x) => x.getAttribute('aria-label') === active);
+      if (el && el.focus) el.focus({ preventScroll: true });
+    }
   }
 
   function changeType(type) {
