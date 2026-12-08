@@ -1,6 +1,6 @@
 {
   "name": "opendashboard",
-  "version": "0.3.0",
+  "version": "0.2.3",
   "private": true,
   "description": "Requêtes en profondeur et widgets pour OpenCTI 6.7.x (POC)",
   "scripts": {

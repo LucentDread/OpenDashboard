@@ -411,7 +411,7 @@
     w.title = w.title.charAt(0).toUpperCase() + w.title.slice(1);
     w.dataSelection = [{ label: '', query }];
     w.params.dateField = WG().defaultDateField(query);
-    // Depuis la Recherche ou l'explorateur, le tableau courant n'est pas forcément encore chargé.
+    // Depuis l'explorateur, le tableau courant n'est pas forcément encore chargé.
     show(current ? current.id : state.activeId);
     app.go(`tableau/${current.id}`);
     openEditor(w, { isNew: true });
@@ -483,7 +483,6 @@
           T.limit > 1 || w.type === 'horizontal-bar' ? h('input', { type: 'text', value: s.label, placeholder: `Nom de la série ${i + 1}`, 'aria-label': 'Nom de la série', oninput: (e) => { s.label = e.target.value; } }) : null,
           h('div', { class: 'btn-row' },
             h('button', { type: 'button', class: 'btn small', onclick: () => editInExplorer(i) }, 'Modifier dans l’explorateur'),
-            h('button', { type: 'button', class: 'btn small', onclick: () => editInSearch(i) }, 'Tester dans la recherche'),
             h('button', { type: 'button', class: 'btn small ghost', onclick: () => { json.hidden = !json.hidden; } }, 'JSON'),
             T.limit > 1 || w.dataSelection.length > 1 ? h('button', { type: 'button', class: 'btn small ghost x', 'aria-label': 'Retirer', onclick: () => { w.dataSelection.splice(i, 1); renderEditor(); } }, '✕') : null)),
         h('p', { class: 'dsel-q', html: null }, (() => { const d = document.createElement('span'); d.innerHTML = `${app.phrase(s.query)}.`; return d; })()),
@@ -525,48 +524,6 @@
       onCancel: () => reopen(ed),
     });
   }
-  // Même aller-retour que l'explorateur, mais dans la Recherche : on y voit les entités trouvées.
-  function editInSearch(i) {
-    const ed = editor;
-    const s = ed.w.dataSelection[i];
-    $('#wedit').close();
-    OD.search.editSeries(s.query, {
-      title: `requête ${ed.w.dataSelection.length > 1 ? `de la série « ${s.label || i + 1} » ` : ''}du widget « ${ed.w.title} »`,
-      onSave: (q) => { s.query = q; reopen(ed); },
-      onCancel: () => reopen(ed),
-    });
-  }
-
-  /**
-   * Widgets qui acceptent une requête : [{ dash, widget, type, slots }] où slots liste
-   * les sélections remplaçables et, s'il reste de la place, l'ajout d'une série.
-   */
-  function queryTargets() {
-    return state.items.map((d) => ({
-      id: d.id, title: d.title,
-      widgets: d.widgets.filter((w) => (WG().TYPE[w.type] || {}).limit).map((w) => {
-        const T = WG().TYPE[w.type];
-        const slots = w.dataSelection.map((s, i) => ({ value: String(i), label: w.dataSelection.length > 1 ? `Remplacer la série ${i + 1}${s.label ? ` « ${s.label} »` : ''}` : 'Remplacer sa requête' }));
-        if (w.dataSelection.length < T.limit) slots.push({ value: 'add', label: `Ajouter comme nouvelle série (${w.dataSelection.length + 1}/${T.limit})` });
-        return { id: w.id, title: w.title || T.name, type: T.name, slots };
-      }),
-    }));
-  }
-
-  /** Met une requête dans un widget existant, puis ouvre son éditeur pour vérifier et enregistrer. */
-  function applyQuery(dashId, widgetId, slot, query) {
-    const d = byId(dashId);
-    const w0 = d && d.widgets.find((x) => x.id === widgetId);
-    if (!w0) { app.toast('Widget introuvable'); return; }
-    const w = app.clone(w0);
-    if (slot === 'add') w.dataSelection.push({ label: '', query: app.clone(query) });
-    else w.dataSelection[Number(slot)].query = app.clone(query);
-    show(d.id);
-    app.go(`tableau/${d.id}`);
-    openEditor(w, { targetId: d.id });
-    app.toast('Requête placée : vérifiez puis enregistrez le widget');
-  }
-
   function reopen(ed) {
     app.go(`tableau/${ed.targetId}`);
     editor = ed;
@@ -680,5 +637,5 @@
 
   function refreshAll() { cache.clear(); if (current) renderAll(); }
 
-  OD.dash = { init, show, refreshAll, newWidgetFromQuery, queryTargets, applyQuery, _state: () => state };
+  OD.dash = { init, show, refreshAll, newWidgetFromQuery, _state: () => state };
 })(typeof window !== 'undefined' ? window : globalThis);

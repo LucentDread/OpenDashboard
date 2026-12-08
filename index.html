@@ -424,15 +424,6 @@ dialog#wedit { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 2
 .facet[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .facet[aria-pressed="true"] b { color: var(--accent-ink); }
 [hidden] { display: none !important; }
-.s-adv { margin-bottom: 14px; }
-.s-adv-bar select { width: auto; min-width: 0; max-width: 100%; }
-.s-adv-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 12px; }
-.s-adv-bar .stats { color: var(--ink-2); font-size: 13px; }
-.s-adv-to { margin-left: auto; }
-.s-plan { margin-top: 10px; }
-.s-target-form { display: grid; gap: 12px; }
-.s-target-form .field select { width: 100%; }
-@media (max-width: 640px) { .s-adv-to { margin-left: 0; } }
 .s-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .s-layout.has-detail { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
 @media (max-width: 960px) { .s-layout.has-detail { grid-template-columns: minmax(0, 1fr); } }
@@ -555,45 +546,14 @@ dialog textarea { min-height: 260px; }
   <!-- Recherche -->
   <section data-view="recherche" hidden>
     <div class="view-head">
-      <div><h2>Recherche</h2><p>Recherche plein texte dans toutes les entités (nom, alias, description), avec filtres et fiche détaillée. En mode « Requête en profondeur », testez une requête imbriquée avant d’en faire un widget.</p></div>
-      <div class="seg" id="s-mode" role="group" aria-label="Mode de recherche">
-        <button type="button" data-mode="simple" aria-pressed="true">Simple</button>
-        <button type="button" data-mode="adv" aria-pressed="false">Requête en profondeur</button>
-      </div>
-    </div>
-    <div class="edit-banner" id="s-edit-banner" hidden>
-      <span>Test de la <b id="s-edit-title"></b>. Lancez la recherche, vérifiez les résultats, puis validez.</span>
-      <div class="btn-row">
-        <button class="btn small ghost" id="s-edit-cancel" type="button">Annuler</button>
-        <button class="btn small primary" id="s-edit-ok" type="button">Valider la requête du widget</button>
-      </div>
-    </div>
-    <div class="panel s-adv" id="s-adv" hidden>
-      <div class="panel-body">
-        <div id="s-builder"></div>
-        <p class="sentence" id="s-sentence"></p>
-        <div class="s-adv-bar">
-          <button class="btn primary" id="s-adv-run" type="button">Rechercher</button>
-          <select id="s-adv-sort" aria-label="Tri"></select>
-          <span class="stats" id="s-adv-stats"></span>
-          <div class="btn-row s-adv-to">
-            <button class="btn" id="s-to-new" type="button">Créer un widget</button>
-            <button class="btn" id="s-to-widget" type="button">Mettre dans un widget…</button>
-            <button class="btn ghost" id="s-to-explorer" type="button">Ouvrir dans l’explorateur</button>
-          </div>
-        </div>
-        <details class="json s-plan">
-          <summary>Plan d’exécution (nombre de résultats de chaque sous-requête)</summary>
-          <ol class="plan" id="s-plan"><li class="empty" style="display:block">Lancez la recherche pour voir les étapes.</li></ol>
-        </details>
-      </div>
+      <div><h2>Recherche</h2><p>Recherche plein texte dans toutes les entités (nom, alias, description), avec filtres et fiche détaillée.</p></div>
     </div>
     <form class="s-bar" id="s-form" role="search">
       <input type="search" id="s-q" placeholder="Nom, alias, mot-clé…" aria-label="Rechercher" autocomplete="off">
       <select id="s-sort" aria-label="Tri"></select>
       <button class="btn primary" type="submit">Rechercher</button>
     </form>
-    <div class="s-filters" id="s-filters">
+    <div class="s-filters">
       <div id="s-labels"></div>
       <div id="s-markings"></div>
       <div id="s-authors"></div>
