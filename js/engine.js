@@ -213,12 +213,47 @@
     }`;
 
   const END = `... on StixCoreObject { id entity_type representative { main } } ... on Country { x_opencti_aliases }`;
-  const Q_REL_DIST = `
+  const Q_REL_DIST_OF = (ends) => `
     query ODRelDistribution($fromOrToId: [String], $fromId: [String], $toId: [String], $relationship_type: [String], $fromTypes: [String], $toTypes: [String], $first: Int, $after: ID) {
       stixCoreRelationships(fromOrToId: $fromOrToId, fromId: $fromId, toId: $toId, relationship_type: $relationship_type, fromTypes: $fromTypes, toTypes: $toTypes, first: $first, after: $after) {
-        edges { node { id relationship_type from { ${END} } to { ${END} } } }
+        edges { node { id relationship_type from { ${ends} } to { ${ends} } } }
         pageInfo { endCursor hasNextPage globalCount }
       }
+    }`;
+  const Q_REL_DIST = Q_REL_DIST_OF(END);
+  // Répartitions par entité liée : champs de l'entité liée (attributs si on compte par attribut).
+  const LINK_LIGHT = `${END}`;
+  const LINK_FULL = `... on StixCoreObject { ${DISPLAY_FIELDS} } ... on Country { x_opencti_aliases }`;
+  const Q_REL_DIST_FULL = Q_REL_DIST_OF(LINK_FULL);
+  // Sous un conteneur, pas de fragment Country (un conteneur n'est jamais un pays).
+  const CONT_LIGHT = 'id entity_type representative { main }';
+  const CONT_FULL = `... on StixCoreObject { ${DISPLAY_FIELDS} }`;
+  const Q_OBJ_CONTAINERS = (fields) => `
+    query ODObjectsContainers($filters: FilterGroup, $first: Int, $after: ID, $containerTypes: [String!], $containersFirst: Int) {
+      stixCoreObjects(filters: $filters, first: $first, after: $after) {
+        edges { node { id containers(first: $containersFirst, entityTypes: $containerTypes) {
+          edges { node { ${fields} } }
+          pageInfo { globalCount }
+        } } }
+        pageInfo { endCursor hasNextPage globalCount }
+      }
+    }`;
+  const Q_CONT_OBJECTS = (fields) => `
+    query ODContainersObjectsFull($filters: FilterGroup, $first: Int, $after: ID, $objectTypes: [String], $objectsFirst: Int) {
+      containers(filters: $filters, first: $first, after: $after) {
+        edges { node { id objects(types: $objectTypes, first: $objectsFirst) {
+          edges { node { ${fields} } }
+          pageInfo { endCursor hasNextPage globalCount }
+        } } }
+        pageInfo { endCursor hasNextPage globalCount }
+      }
+    }`;
+  const Q_CONT_OBJECTS_PAGE = (fields) => `
+    query ODContainerObjectsFullPage($id: String, $objectTypes: [String], $first: Int, $after: ID) {
+      container(id: $id) { id objects(types: $objectTypes, first: $first, after: $after) {
+        edges { node { ${fields} } }
+        pageInfo { endCursor hasNextPage globalCount }
+      } }
     }`;
   const Q_BOOKMARKS = `
     query ODBookmarks($types: [String], $first: Int) {
@@ -610,35 +645,93 @@
      * direction : 'out' (entité → cible), 'in' (cible → entité), 'both'.
      * Renvoie [{ key, id, count, entity }] trié par nombre décroissant.
      */
-    async relatedDistribution(ids, { relationship = [], direction = 'out', targetTypes = [] } = {}, ctx = this.newCtx()) {
-      const counts = new Map();
-      const rels = asList(relationship);
+    /**
+     * Répartition des résultats (ids) par entité liée :
+     *  via 'related'   : relations (relationship, direction, targetTypes) ;
+     *  via 'container' : conteneurs qui citent le résultat (targetTypes = types de conteneur) ;
+     *  via 'contained' : entités contenues dans le résultat, qui est un conteneur (targetTypes = types d'objet).
+     * attribute 'entity' : une valeur par entité liée ; sinon une clé de OD.agg.GROUP_BY (statut,
+     * libellé…) lue sur l'entité liée. count = nombre de résultats distincts.
+     */
+    async linkedDistribution(ids, { via = 'related', relationship = [], direction = 'out', targetTypes = [], attribute = 'entity' } = {}, ctx = this.newCtx()) {
+      const full = attribute && attribute !== 'entity';
+      const fields = full ? LINK_FULL : LINK_LIGHT;
       const tt = asList(targetTypes);
       const tset = new Set(expandTypes(tt));
+      const links = new Map(); // id lié → { node, srcs }
+      const add = (src, node) => {
+        if (!node || !node.id) return;
+        if (tset.size && !tset.has(node.entity_type)) return;
+        if (!links.has(node.id)) links.set(node.id, { node, srcs: new Set() });
+        links.get(node.id).srcs.add(src);
+      };
+      let truncated = 0;
       for (let i = 0; i < ids.length; i += 200) {
         const part = ids.slice(i, i + 200);
         const partSet = new Set(part);
-        const vars = { relationship_type: rels.length ? rels : null, fromId: null, toId: null, fromOrToId: null, fromTypes: null, toTypes: null };
-        if (direction === 'out') { vars.fromId = part; vars.toTypes = tt.length ? tt : null; }
-        else if (direction === 'in') { vars.toId = part; vars.fromTypes = tt.length ? tt : null; }
-        else vars.fromOrToId = part;
-        const list = await this.fetchAll(Q_REL_DIST, 'stixCoreRelationships', vars, ctx, 'Répartition par entité liée');
-        list.forEach((r) => {
-          if (!r.from || !r.to) return;
-          const pairs = [];
-          if (direction !== 'in' && partSet.has(r.from.id)) pairs.push([r.from.id, r.to]);
-          if (direction !== 'out' && partSet.has(r.to.id)) pairs.push([r.to.id, r.from]);
-          pairs.forEach(([src, other]) => {
-            if (tset.size && !tset.has(other.entity_type)) return;
-            const k = other.id;
-            if (!counts.has(k)) counts.set(k, { key: other.representative?.main || other.id, id: other.id, entity: other, srcs: new Set() });
-            counts.get(k).srcs.add(src);
+        const idf = fg('and', [{ key: ['ids'], values: part, operator: 'eq', mode: 'or' }]);
+        if (via === 'related') {
+          const rels = asList(relationship);
+          const vars = { relationship_type: rels.length ? rels : null, fromId: null, toId: null, fromOrToId: null, fromTypes: null, toTypes: null };
+          if (direction === 'out') { vars.fromId = part; vars.toTypes = tt.length ? tt : null; }
+          else if (direction === 'in') { vars.toId = part; vars.fromTypes = tt.length ? tt : null; }
+          else vars.fromOrToId = part;
+          const list = await this.fetchAll(full ? Q_REL_DIST_FULL : Q_REL_DIST, 'stixCoreRelationships', vars, ctx, 'Répartition par entité liée');
+          list.forEach((r) => {
+            if (!r.from || !r.to) return;
+            if (direction !== 'in' && partSet.has(r.from.id)) add(r.from.id, r.to);
+            if (direction !== 'out' && partSet.has(r.to.id)) add(r.to.id, r.from);
           });
-        });
+        } else if (via === 'container') {
+          const list = await this.fetchAll(Q_OBJ_CONTAINERS(full ? CONT_FULL : CONT_LIGHT), 'stixCoreObjects',
+            { filters: idf, containerTypes: tt.length ? tt : null, containersFirst: this.options.objectsPerContainer }, ctx, 'Répartition par conteneur');
+          list.forEach((o) => {
+            const conn = o.containers || { edges: [] };
+            conn.edges.forEach((e) => add(o.id, e && e.node));
+            if ((conn.pageInfo?.globalCount || 0) > conn.edges.length) truncated++;
+          });
+        } else if (via === 'contained') {
+          let after = null;
+          do {
+            const data = await this.gql(ctx, Q_CONT_OBJECTS(fields), {
+              filters: idf, first: this.options.containerPage, after, objectTypes: tt.length ? tt : null, objectsFirst: this.options.objectsPerContainer,
+            }, 'Répartition par entité contenue');
+            for (const edge of data.containers.edges) {
+              const c = edge.node;
+              (c.objects?.edges || []).forEach((e) => add(c.id, e && e.node));
+              let objAfter = c.objects?.pageInfo?.hasNextPage ? c.objects.pageInfo.endCursor : null;
+              while (objAfter) {
+                const more = await this.gql(ctx, Q_CONT_OBJECTS_PAGE(fields), { id: c.id, objectTypes: tt.length ? tt : null, first: this.options.objectsPerContainer, after: objAfter }, 'Contenu (suite)');
+                const oc = more.container.objects;
+                oc.edges.forEach((e) => add(c.id, e && e.node));
+                objAfter = oc.pageInfo.hasNextPage ? oc.pageInfo.endCursor : null;
+              }
+            }
+            after = data.containers.pageInfo.hasNextPage ? data.containers.pageInfo.endCursor : null;
+          } while (after);
+        } else throw new Error(`répartition inconnue : ${via}`);
       }
-      return [...counts.values()].map((c) => ({ key: c.key, id: c.id, entity: c.entity, count: c.srcs.size }))
-        .sort((a, b) => b.count - a.count || a.key.localeCompare(b.key));
+      let out;
+      if (!full) {
+        out = [...links.values()].map(({ node, srcs }) => ({ key: node.representative?.main || node.name || node.id, id: node.id, entity: node, count: srcs.size }));
+      } else {
+        const g = GROUP_BY[attribute] || GROUP_BY.entity_type;
+        const byKey = new Map();
+        for (const { node, srcs } of links.values()) {
+          for (const k of g.get(node)) {
+            if (!byKey.has(k)) byKey.set(k, new Set());
+            srcs.forEach((x) => byKey.get(k).add(x));
+          }
+        }
+        out = [...byKey].map(([key, srcs]) => ({ key, count: srcs.size }));
+      }
+      out.sort((a, b) => b.count - a.count || String(a.key).localeCompare(String(b.key)));
+      if (truncated) out.truncated = truncated;
+      return out;
     }
+
+    /** Ancienne interface (relations seulement), conservée pour la carte et les tests. */
+    relatedDistribution(ids, opts = {}, ctx) { return this.linkedDistribution(ids, { ...opts, via: 'related' }, ctx); }
 
     /** Favoris OpenCTI (bookmarks) de l'utilisateur du jeton. */
     async bookmarks(types) {

@@ -286,7 +286,8 @@
     const t = data.time ? h('span', { class: `tchip${own === 'own' ? ' own' : ''}`, title: `${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField })}\n${rangeText(data.range)}${own === 'own' ? '\n(temporalité propre au widget)' : '\n(temporalité du tableau)'}` },
       `⏱ ${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField }).split(' · ')[1]}`)
       : own === 'none' && current.time.op !== 'all' ? h('span', { class: 'tchip', title: 'Ce widget ignore la temporalité du tableau' }, '⏱ toutes dates') : null;
-    return [t, h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
+    const warn = data.stats.warning ? h('span', { class: 'warn', title: data.stats.warning }, '⚠ comptes partiels') : null;
+    return [t, warn, h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
   }
 
   // ---------------------------------------------------------------------------
@@ -687,6 +688,45 @@
       fixedTarget ? h('span', { class: 'chip' }, 'Pays') : app.sel(app.TYPES.filter(([t]) => t !== 'Stix-Domain-Object'), r.targetType, (v) => { r.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité liée' }));
   }
 
+  /** Type de l'entité liée pour « conteneur qui les cite » / « entité contenue ». */
+  function linkedEditor(w, srcIsContainer) {
+    const p = w.params;
+    p.linked = p.linked || {};
+    const containers = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task'];
+    const label = (t) => app.TYPES.find(([v]) => v === t)?.[1] || t;
+    if (p.attribute === 'container') {
+      return h('div', { class: 'rel-edit' },
+        app.sel([['', 'tout conteneur'], ...containers.map((t) => [t, label(t)])], p.linked.targetType || '', (v) => { p.linked.targetType = v || undefined; renderEditor(); }, { 'aria-label': 'Type de conteneur' }));
+    }
+    return h('div', { class: 'field' },
+      h('div', { class: 'rel-edit' },
+        app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Container'].includes(t))], p.linked.targetType || '', (v) => { p.linked.targetType = v || undefined; renderEditor(); }, { 'aria-label': 'Type de l’entité contenue' })),
+      srcIsContainer ? null : h('div', { class: 'note' }, 'Seuls les résultats qui sont des conteneurs (rapports, groupements…) contiennent des entités : choisissez un type de conteneur dans la requête.'));
+  }
+
+  /** « Compter par » : chaque entité liée, ou un attribut de l'entité liée (statut, libellé…). */
+  function countByEditor(w, opts) {
+    const p = w.params;
+    const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
+    const linkedType = p.attribute === 'related' ? p.related?.targetType : p.linked?.targetType;
+    const what = p.attribute === 'container' ? (linkedType ? app.noun(linkedType) : 'conteneurs') : (linkedType ? app.noun(linkedType) : 'entités liées');
+    const attr = p.linkedAttribute || 'entity';
+    const attrLabel = (opts.find(([k]) => k === attr) || [, attr])[1];
+    const S = app.noun(src);
+    const a = attrLabel.toLowerCase();
+    const help = p.attribute === 'contained'
+      ? (attr === 'entity'
+        ? `Une valeur par entité contenue : nombre de ${S} qui la contiennent.`
+        : `Une valeur par ${a} des entités contenues : nombre de ${S} qui contiennent au moins une entité ayant cette valeur.`)
+      : attr === 'entity'
+        ? (p.attribute === 'container' ? `Une valeur par conteneur : nombre de ${S} qu’il cite.` : `Une valeur par entité liée : nombre de ${S} distincts qui lui sont reliés.`)
+        : `Une valeur par ${a} des ${what} : nombre de ${S} ${p.attribute === 'container' ? `cités dans des ${what}` : `liés à des ${what}`} ayant cette valeur. Une entité ${p.attribute === 'container' ? 'citée dans' : 'liée à'} plusieurs ${what} de valeurs différentes compte pour chacune ; celles sans ${what} n’apparaissent pas.`;
+    return h('div', { class: 'field' },
+      h('span', {}, 'Compter par'),
+      app.sel([['entity', `chaque entité (${what})`], ...opts.map(([k, l]) => [k, `${l} des ${what}`])], attr, (v) => { p.linkedAttribute = v === 'entity' ? undefined : v; renderEditor(); }, { 'aria-label': 'Compter par' }),
+      h('p', { class: 'muted', style: 'margin:0' }, help));
+  }
+
   function paramsSection(w, T) {
     const p = w.params;
     const fieldWrap = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
@@ -709,8 +749,19 @@
         if (isLoc && p.attribute !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « Les résultats eux-mêmes ».'));
         parts.push(h('p', { class: 'muted' }, 'Fond de carte vectoriel embarqué (Natural Earth 1:110m) : aucune tuile ni accès réseau. Les pays sont reconnus par leurs codes ISO (x_opencti_aliases) ou leur nom.'));
       } else {
-        parts.push(fieldWrap('Répartir par', app.sel([...opts, ['related', 'Entité liée par une relation…']], p.attribute || 'entity_type', (v) => { p.attribute = v; renderEditor(); })));
-        if (p.attribute === 'related') parts.push(relatedEditor(w), h('p', { class: 'muted' }, 'Compte, pour chaque entité liée, le nombre de résultats distincts qui lui sont reliés (comme la perspective « relations » d’OpenCTI).'));
+        const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
+        const srcIsContainer = OD.types.expandTypes(['Container']).includes(src) || src === 'Container';
+        const cur = p.attribute || 'entity_type';
+        const o = ([v, l]) => h('option', { value: v, selected: v === cur ? 'selected' : null }, l);
+        parts.push(fieldWrap('Répartir par', h('select', { onchange: (e) => { p.attribute = e.target.value; renderEditor(); } },
+          h('optgroup', { label: 'Attribut des résultats' }, opts.map(o)),
+          h('optgroup', { label: 'Entité liée aux résultats' }, [
+            ['related', 'Entité liée par une relation…'],
+            ['container', 'Conteneur qui les cite (rapport, groupement…)…'],
+            ['contained', `Entité contenue${srcIsContainer ? '' : ' (résultats = conteneurs)'}…`]].map(o)))));
+        if (p.attribute === 'related') parts.push(relatedEditor(w));
+        if (p.attribute === 'container' || p.attribute === 'contained') parts.push(linkedEditor(w, srcIsContainer));
+        if (['related', 'container', 'contained'].includes(p.attribute)) parts.push(countByEditor(w, opts));
       }
       if (w.type === 'tree') parts.push(check('Une couleur par case (distributed)', 'distributed', true));
     }

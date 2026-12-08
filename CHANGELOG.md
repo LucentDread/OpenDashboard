@@ -7,6 +7,7 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **Répartitions par conteneur et par entité contenue** (barres, anneau, liste de répartition…) : « conteneur qui les cite » et « entité contenue », en plus des relations. **Compter par** un attribut de l’entité liée (statut, libellé, marquage, auteur, type…). Exemples : nombre de rapports d’un statut qui citent chaque malware ; malwares par statut des rapports qui les citent.
 - **Plusieurs termes** pour les recherches textuelles du constructeur (nom, alias, description, contenu principal…) : un terme par ligne, « au moins un » ou « tous les termes » (`"mode": "and"`), « aucun » pour les exclusions.
 - **Copier / coller les valeurs** des champs à bulles : bouton ⧉ (une valeur par ligne) ; coller plusieurs lignes ajoute une bulle par valeur.
 - **Dupliquer une condition** juste en dessous (bouton ⧉).

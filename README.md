@@ -242,7 +242,20 @@ Les **18 visualisations d’OpenCTI 6.7** sont disponibles, avec les mêmes limi
 | Texte | 0 | Markdown |
 | Attribut | 1 | attributs de la première entité |
 
-Chaque sélection de données est une requête en profondeur, modifiable dans l’explorateur. La répartition peut porter sur un attribut ou sur l’**entité liée par une relation** (ex. pays ciblés par les MOA, techniques utilisées par les malwares). C’est l’équivalent de la perspective « relations » d’OpenCTI, appliqué au résultat d’une requête en profondeur.
+Chaque sélection de données est une requête en profondeur, modifiable dans l’explorateur. **Répartir par** porte sur :
+
+- un **attribut des résultats** : type, auteur, libellé, marquage, statut, type de rapport… ;
+- une **entité liée aux résultats** :
+  - *par une relation* (ex. pays ciblés par les MOA, techniques utilisées par les malwares), comme la perspective « relations » d’OpenCTI ;
+  - *conteneur qui les cite* (rapports, groupements… où figure chaque résultat) ;
+  - *entité contenue*, quand les résultats sont des conteneurs (malwares, MOA… cités dans les rapports).
+
+Pour une entité liée, **Compter par** choisit :
+
+- **chaque entité** : une valeur par entité liée, qui compte le nombre de résultats distincts. Exemple : requête « rapports au statut IN_PROGRESS », répartition « entité contenue : Malware » → nombre de rapports IN_PROGRESS qui citent chaque malware.
+- **un attribut de l’entité liée** (statut, libellé, marquage, auteur, type…) : une valeur par attribut, qui compte les résultats liés à au moins une entité ayant cette valeur. Exemple : requête « malwares », répartition « conteneur : Rapport », comptée par statut → nombre de malwares cités dans des rapports de chaque statut.
+
+Un résultat lié à plusieurs entités de valeurs différentes compte pour chacune. Les résultats sans entité liée n’apparaissent pas. Le nombre de conteneurs lus par entité est limité à 500 : au-delà, le widget signale « ⚠ comptes partiels ».
 
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
 

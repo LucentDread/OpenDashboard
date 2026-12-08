@@ -84,6 +84,10 @@
   // ---------------------------------------------------------------------------
   // Calcul des données
   // ---------------------------------------------------------------------------
+  // Dimensions liées autres que les relations : conteneurs qui citent le résultat, entités qu'il contient.
+  const LINK_VIAS = ['container', 'contained'];
+  const isLinked = (attr) => attr === 'related' || LINK_VIAS.includes(attr);
+
   async function distribution(engine, items, p, w) {
     let attr = p.attribute || 'entity_type';
     if (w.type === 'map' && !['related', 'self'].includes(attr)) attr = 'related';
@@ -91,9 +95,14 @@
     if (attr === 'related') {
       const r = p.related || {};
       const targetType = w.type === 'map' ? 'Country' : r.targetType;
-      return engine.relatedDistribution(items.map((n) => n.id), {
-        relationship: asList(r.relationship), direction: r.direction || 'out', targetTypes: targetType ? [targetType] : [],
+      return engine.linkedDistribution(items.map((n) => n.id), {
+        via: 'related', relationship: asList(r.relationship), direction: r.direction || 'out', targetTypes: targetType ? [targetType] : [],
+        attribute: w.type === 'map' ? 'entity' : p.linkedAttribute || 'entity',
       });
+    }
+    if (LINK_VIAS.includes(attr)) {
+      const l = p.linked || {};
+      return engine.linkedDistribution(items.map((n) => n.id), { via: attr, targetTypes: asList(l.targetType), attribute: p.linkedAttribute || 'entity' });
     }
     return OD.agg.groupBy(items, attr);
   }
@@ -147,7 +156,9 @@
     } else if (T.cat === 'distribution') {
       const results = await Promise.all(sels.map((s) => run(s.query)));
       const groups = await Promise.all(results.map((r) => distribution(engine, r.items, p, w)));
-      stats.requests += p.attribute === 'related' || w.type === 'map' ? 1 : 0;
+      stats.requests += isLinked(p.attribute) || w.type === 'map' ? 1 : 0;
+      const cut = groups.reduce((n, g) => n + (g.truncated || 0), 0);
+      if (cut) stats.warning = `${cut} entité(s) citée(s) dans plus de conteneurs que la limite lue (${engine.options.objectsPerContainer}) : comptes partiels`;
       if (w.type === 'horizontal-bar') {
         const order = new Map();
         groups.forEach((g) => g.forEach((x) => order.set(x.key, (order.get(x.key) || 0) + x.count)));

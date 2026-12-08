@@ -40,6 +40,38 @@ async function main() {
     assert.deepEqual(dist.map((d) => d.key).sort(), ['Amber Gecko', 'Copper Moth', 'Crimson Heron', 'Silent Quarry', 'Tidal Fox']);
   });
 
+  await check('répartition par entité contenue : nombre de rapports (d’un statut) qui citent chaque malware', async () => {
+    const statuses = (await engine.run({ type: 'Report' })).items.map((n) => n.status?.template?.name).filter(Boolean);
+    const st = statuses.sort((x, y) => statuses.filter((v) => v === y).length - statuses.filter((v) => v === x).length)[0];
+    const reports = (await engine.run({ type: 'Report', where: { status: [st] } })).items;
+    const dist = await engine.linkedDistribution(reports.map((n) => n.id), { via: 'contained', targetTypes: ['Malware'] });
+    assert.ok(dist.length >= 2, `${dist.length} malwares`);
+    for (const d of dist.slice(0, 4)) {
+      assert.equal(d.entity.entity_type, 'Malware');
+      const n = (await engine.run({ type: 'Report', where: { all: [{ status: [st] }, { contains: { type: 'Malware', where: { field: 'name', op: 'eq', value: d.key } } }] } })).items.length;
+      assert.equal(d.count, n, `${d.key} : ${d.count} ≠ ${n}`);
+    }
+  });
+
+  await check('répartition par conteneur, comptée par statut du conteneur', async () => {
+    const malwares = (await engine.run({ type: 'Malware' })).items;
+    const dist = await engine.linkedDistribution(malwares.map((n) => n.id), { via: 'container', targetTypes: ['Report'], attribute: 'status' });
+    assert.ok(dist.length >= 2, JSON.stringify(dist));
+    for (const d of dist.filter((x) => x.key !== '(aucun)')) {
+      const n = (await engine.run({ type: 'Malware', where: { containedIn: { type: 'Report', where: { status: [d.key] } } } })).items.length;
+      assert.equal(d.count, n, `${d.key} : ${d.count} ≠ ${n}`);
+    }
+    // une barre par rapport : nombre de malwares cités
+    const per = await engine.linkedDistribution(malwares.map((n) => n.id), { via: 'container', targetTypes: ['Report'] });
+    assert.ok(per.every((d) => d.entity.entity_type === 'Report' && d.count >= 1));
+  });
+
+  await check('répartition par relation, comptée par libellé de l’entité liée', async () => {
+    const { items } = await engine.run({ type: 'Intrusion-Set' });
+    const dist = await engine.linkedDistribution(items.map((n) => n.id), { via: 'related', relationship: ['uses'], direction: 'out', targetTypes: ['Malware'], attribute: 'label' });
+    assert.ok(dist.length && dist.every((d) => typeof d.key === 'string' && d.count > 0 && d.count <= items.length));
+  });
+
   await check('chaque pays du mock existe sur le fond de carte', async () => {
     const { items } = await engine.run({ type: 'Country' });
     const a3 = new Set(OD.world.countries.map((c) => c.a3));
