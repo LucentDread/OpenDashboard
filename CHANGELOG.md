@@ -15,6 +15,7 @@
   - toutes les entités de la requête, au lieu des seules lignes qui tenaient dans la hauteur du widget : les lignes sont ajoutées au fil du défilement. Même chose pour la Chronologie (60 entités au plus jusqu’ici) ;
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
 ### Corrections
+- **Ouvrir dans OpenCTI, actions en masse appliquées à toutes les entités du type** : avec « tout sélectionner », OpenCTI retirait le filtre `ids` de la tâche en masse. Le statut, les libellés ou l’ajout à un groupement visaient alors tous les rapports, ou toutes les entités sur *Données → Entités*. Les liens filtrent désormais sur `internal_id`, une clé conservée dans les tâches.
 - « Description contient … » ne trouvait rien sur une vraie instance : OpenCTI cherche `contains` dans le sous-champ `.keyword`, absent pour la description. Ces conditions passent désormais par l’opérateur plein texte `search`. Le mock reproduit ce comportement d’OpenCTI.
 
 ### Autres

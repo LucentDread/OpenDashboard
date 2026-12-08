@@ -158,7 +158,9 @@ async function main() {
     const u = new URL(links[0].url);
     assert.equal(u.pathname, '/dashboard/analyses/reports', 'onglet Rapports : actions en masse propres aux rapports');
     const f = JSON.parse(u.searchParams.get('filters'));
-    assert.deepEqual(f, { mode: 'and', filters: [{ key: 'ids', values: reports.slice(0, 150).map((x) => x.id), operator: 'eq', mode: 'or' }], filterGroups: [] });
+    assert.deepEqual(f, { mode: 'and', filters: [{ key: 'internal_id', values: reports.slice(0, 150).map((x) => x.id), operator: 'eq', mode: 'or' }], filterGroups: [] });
+    // jamais la clé ids : retirée par OpenCTI du filtre des tâches « tout sélectionner »
+    assert.ok(links.every((l) => !JSON.parse(new URL(l.url).searchParams.get('filters')).filters.some((x) => x.key === 'ids')));
     assert.ok(links.every((l) => l.url.length < 8000), 'URL bien sous la limite d’en-têtes de Node (16 Ko, cookies compris)');
     // sélection mélangée : un lien par type ; types sans page dédiée regroupés sur Données → Entités
     const mixed = [

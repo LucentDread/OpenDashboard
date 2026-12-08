@@ -225,10 +225,12 @@ Le widget Liste (et le tableau de résultats de l’explorateur) affiche **toute
 
 - Un clic sur un en-tête trie la liste (croissant, décroissant, puis ordre d’origine).
 - Les cases à cocher sélectionnent des entités (la case d’en-tête : toutes, y compris celles pas encore affichées).
-- **Ouvrir dans OpenCTI ↗** ouvre la **page de liste du type** dans OpenCTI (ex. *Analyses → Rapports* pour des rapports), filtrée sur la sélection (`?filters=` avec la clé `ids`). On y retrouve les entités cochées et la barre d’actions **propre à ce type** pour les modifications en masse (statut, libellés, marquages, auteur, ajout à un conteneur, suppression…).
+- **Ouvrir dans OpenCTI ↗** ouvre la **page de liste du type** dans OpenCTI (ex. *Analyses → Rapports* pour des rapports), filtrée sur la sélection (`?filters=` avec la clé `internal_id`). On y retrouve les entités cochées et la barre d’actions **propre à ce type** pour les modifications en masse (statut, libellés, marquages, auteur, ajout à un conteneur, suppression…).
   - Sélection de plusieurs types : un bouton par type (« Rapports (12) ↗ », « Modes opératoires (3) ↗ »…).
   - Les types sans page dédiée (observables, etc.) sont regroupés sur *Données → Entités* (« Autres entités »).
   - La correspondance type → page (`TYPE_PAGES` dans `js/table.js`) suit les routes d’OpenCTI 6.7.
+  - Le filtre utilise la clé `internal_id` et non `ids`. Avec `ids`, la page n’affiche bien que la sélection, mais quand on coche « tout sélectionner », OpenCTI retire cette clé du filtre de la tâche en masse. La tâche porte alors sur **toutes** les entités du type.
+  - Avant de lancer une action en masse, vérifiez le nombre d’entités et les filtres dans la fenêtre de confirmation d’OpenCTI.
 - Au-delà de 150 entités, la sélection est découpée en plusieurs liens par type (« Rapports 1–150 (150) ↗ », « Rapports 151–300 (150) ↗ »…) : chaque identifiant allonge l’URL (≈ 7 Ko pour 150), et OpenCTI (Node) refuse les requêtes dont la ligne et les en-têtes, cookies compris, dépassent 16 Ko.
 - Le bouton n’est actif qu’en mode instance.
 

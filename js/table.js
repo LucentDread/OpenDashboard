@@ -118,7 +118,12 @@
       const page = type ? TYPE_PAGES[type] : GENERIC_PAGE;
       for (let i = 0; i < ids.length; i += BATCH) {
         const part = ids.slice(i, i + BATCH);
-        const filters = { mode: 'and', filters: [{ key: 'ids', values: part, operator: 'eq', mode: 'or' }], filterGroups: [] };
+        // Clé internal_id, PAS ids : la page de liste affiche bien un filtre ids, mais la barre
+        // d'actions en masse d'OpenCTI 6.7 (DataTableToolBar.submitTask) le retire du filtre de
+        // la tâche quand on « sélectionne tout » → la tâche visait TOUTES les entités du type.
+        // internal_id fait partie des clés jamais nettoyées (notCleanableFilterKeys) et c'est
+        // celle qu'emploie le serveur pour les exclusions de tâche (buildQueryFilters).
+        const filters = { mode: 'and', filters: [{ key: 'internal_id', values: part, operator: 'eq', mode: 'or' }], filterGroups: [] };
         const url = app.openctiUrl(`/dashboard/${page}?filters=${encodeURIComponent(JSON.stringify(filters))}`);
         if (url) out.push({ url, type: type || null, page, count: ids.length, from: i + 1, to: i + part.length });
       }
