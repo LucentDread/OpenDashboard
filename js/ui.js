@@ -837,7 +837,7 @@
   /**
    * Adresse de la page d'une entité dans l'interface OpenCTI (null en mode mock).
    * /dashboard/id/<id> est la route d'OpenCTI qui redirige vers la bonne page selon le type.
-   * URL vide : même serveur que la page (nginx d'OpenCTI, ou tools/serve.js qui redirige /dashboard).
+   * URL vide : même serveur que la page (reverse proxy devant OpenCTI, ou tools/serve.js qui redirige /dashboard).
    */
   function openctiUrl(path) {
     if (settings.mode !== 'live') return null;

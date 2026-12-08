@@ -96,7 +96,7 @@
           if (!this.mock) throw new Error('Le mock n’est pas encore chargé.');
           payload = await this.mock.execute(query, variables);
         } else {
-          // URL vide : même origine que la page (page servie par le nginx d’OpenCTI ou par tools/serve.js).
+          // URL vide : même origine que la page (page servie par le reverse proxy devant OpenCTI ou par tools/serve.js).
           // Relais : l’URL des Réglages est ignorée, la page appelle son propre serveur.
           const sameOrigin = this.relay || (!this.url && typeof location !== 'undefined' && /^https?:$/.test(location.protocol));
           if (!sameOrigin && !this.url) throw new Error('URL OpenCTI manquante (Réglages).');

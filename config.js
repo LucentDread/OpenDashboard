@@ -6,7 +6,7 @@
  *
  *   mode : 'mock' (données fictives intégrées) ou 'live' (instance OpenCTI)
  *   url  : adresse de la plateforme OpenCTI, sans /graphql.
- *          Vide = même serveur que la page (cas nginx d’OpenCTI ou tools/serve.js).
+ *          Vide = même serveur que la page (reverse proxy devant OpenCTI ou tools/serve.js).
  *   strategy : 'regardingOf' (filtre natif) ou 'relationships' (parcours des relations)
  *   pageSize, maxItems : taille des pages GraphQL et garde-fou par étape.
  *

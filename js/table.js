@@ -18,7 +18,8 @@
   const L = (k) => OD.LABELS.label(k);
   const CHUNK = 60;
   // Taille d'un lot d'identifiants par lien : l'URL grossit d'environ 45 caractères par
-  // entité, et un nginx par défaut refuse les lignes de requête de plus de 8 Ko.
+  // entité (≈ 7 Ko pour 150). OpenCTI (Node) refuse au-delà de 16 Ko de ligne de requête +
+  // en-têtes, cookies compris ; un reverse proxy éventuel devant lui peut être plus strict.
   const BATCH = 150;
   const cap = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
 

@@ -159,7 +159,7 @@ async function main() {
     assert.equal(u.pathname, '/dashboard/analyses/reports', 'onglet Rapports : actions en masse propres aux rapports');
     const f = JSON.parse(u.searchParams.get('filters'));
     assert.deepEqual(f, { mode: 'and', filters: [{ key: 'ids', values: reports.slice(0, 150).map((x) => x.id), operator: 'eq', mode: 'or' }], filterGroups: [] });
-    assert.ok(links.every((l) => l.url.length < 8000), 'URL sous la limite nginx par défaut');
+    assert.ok(links.every((l) => l.url.length < 8000), 'URL bien sous la limite d’en-têtes de Node (16 Ko, cookies compris)');
     // sélection mélangée : un lien par type ; types sans page dédiée regroupés sur Données → Entités
     const mixed = [
       { id: id(1), entity_type: 'Report' }, { id: id(2), entity_type: 'Intrusion-Set' }, { id: id(3), entity_type: 'Report' },

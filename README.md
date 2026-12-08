@@ -29,8 +29,8 @@ Version actuelle : **0.2.3** (validée sur une instance OpenCTI 6.7.7, voir [CHA
 | Je veux… | Comment | Serveur web ? |
 |---|---|---|
 | essayer avec les données fictives | double-cliquer sur `index.html` | **non** (`file://` suffit) |
-| l’utiliser sur une vraie instance, pour une équipe | déposer le dossier derrière le nginx d’OpenCTI (même origine) | **oui**, celui d’OpenCTI |
-| l’utiliser sur une vraie instance sans toucher à nginx | `node tools/serve.js --target https://opencti…` | **oui**, le mini-serveur fourni (Node seul) |
+| l’utiliser sur une vraie instance, pour une équipe | servir le dossier par le reverse proxy (nginx, Traefik…) placé devant OpenCTI, même origine | **oui**, le reverse proxy existant |
+| l’utiliser sur une vraie instance sans reverse proxy (docker OpenCTI tel quel) | `node tools/serve.js --target https://opencti…` | **oui**, le mini-serveur fourni (Node seul) |
 | ouvrir `index.html` en `file://` sur une vraie instance | possible seulement si OpenCTI autorise le CORS pour l’origine `null` | non, mais déconseillé |
 
 Il n’y a **rien à installer** pour l’utiliser : pas de `npm install`, pas de base de données, pas de build. `node_modules` et `npm` ne servent qu’au développement (tests, régénération des fichiers `vendor/`).
@@ -58,9 +58,11 @@ Double-cliquer sur `index.html`. Tout marche hors ligne avec les données fictiv
 
 En `file://`, la page a l’origine `null`. Pour appeler une vraie instance, le navigateur exige alors qu’OpenCTI renvoie des en-têtes CORS autorisant cette origine, ce qui n’est généralement pas le cas (et n’est pas souhaitable). Pour une instance, utilisez l’une des deux options suivantes.
 
-#### Option A (recommandée) : derrière le nginx d’OpenCTI
+#### Option A (recommandée en équipe) : derrière le reverse proxy d’OpenCTI
 
-Copier le dossier sur le serveur (ex. `/opt/opendashboard/`) et ajouter un emplacement au `server` nginx qui sert déjà OpenCTI :
+OpenCTI (image docker officielle) est servi directement par Node, sans nginx. Cette option s’applique si un reverse proxy est placé devant (cas courant en production, pour le TLS). Sinon, utilisez l’option B.
+
+Copier le dossier sur le serveur (ex. `/opt/opendashboard/`) et ajouter un emplacement au reverse proxy ; exemple avec nginx :
 
 ```nginx
 location /opendashboard/ {
@@ -185,7 +187,7 @@ L’onglet **Recherche** sert uniquement à retrouver une entité :
 - fiche de l’entité : attributs, relations groupées par type et par sens, conteneurs qui la contiennent ;
 - depuis la fiche, ouverture dans l’explorateur des entités liées ou des rapports qui la contiennent, et lien vers OpenCTI en mode instance.
 
-Un clic sur une entité dans un widget (ligne de liste, favori, part d’une répartition par entité liée…) ouvre **sa page dans OpenCTI**, dans un nouvel onglet, via la route `/dashboard/id/<id>` d’OpenCTI. L’adresse utilisée est l’URL des Réglages ; si elle est vide, c’est le serveur de la page (nginx d’OpenCTI, ou `tools/serve.js`, qui redirige `/dashboard/…` vers l’instance). En mode mock, le clic ouvre la fiche de l’onglet Recherche.
+Un clic sur une entité dans un widget (ligne de liste, favori, part d’une répartition par entité liée…) ouvre **sa page dans OpenCTI**, dans un nouvel onglet, via la route `/dashboard/id/<id>` d’OpenCTI. L’adresse utilisée est l’URL des Réglages ; si elle est vide, c’est le serveur de la page (reverse proxy devant OpenCTI, ou `tools/serve.js`, qui redirige `/dashboard/…` vers l’instance). En mode mock, le clic ouvre la fiche de l’onglet Recherche.
 
 ## Tableaux de bord
 
@@ -227,7 +229,7 @@ Le widget Liste (et le tableau de résultats de l’explorateur) affiche **toute
   - Sélection de plusieurs types : un bouton par type (« Rapports (12) ↗ », « Modes opératoires (3) ↗ »…).
   - Les types sans page dédiée (observables, etc.) sont regroupés sur *Données → Entités* (« Autres entités »).
   - La correspondance type → page (`TYPE_PAGES` dans `js/table.js`) suit les routes d’OpenCTI 6.7.
-- Au-delà de 150 entités, la sélection est découpée en plusieurs liens (« OpenCTI 1–150 ↗ », « 151–300 ↗ »…) : chaque identifiant allonge l’URL, et un nginx par défaut refuse les requêtes de plus de 8 Ko.
+- Au-delà de 150 entités, la sélection est découpée en plusieurs liens par type (« Rapports 1–150 (150) ↗ », « Rapports 151–300 (150) ↗ »…) : chaque identifiant allonge l’URL (≈ 7 Ko pour 150), et OpenCTI (Node) refuse les requêtes dont la ligne et les en-têtes, cookies compris, dépassent 16 Ko.
 - Le bouton n’est actif qu’en mode instance.
 
 ### Temporalité
