@@ -43,6 +43,13 @@ const server = http.createServer((req, res) => {
     return req.pipe(up);
   }
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
+  if (rel === '/config.js' && target) {
+    // Signale à la page qu'elle passe par ce relais : elle appellera toujours /graphql ici,
+    // quelle que soit l'URL enregistrée dans ses Réglages (plus de piège CORS).
+    const base = fs.existsSync(path.join(root, 'config.js')) ? fs.readFileSync(path.join(root, 'config.js'), 'utf8') : '';
+    res.writeHead(200, { 'Content-Type': TYPES['.js'], 'Cache-Control': 'no-store' });
+    return res.end(`${base}\nwindow.OD_CONFIG = Object.assign({}, window.OD_CONFIG, { mode: 'live' });\nwindow.OD_RELAY = ${JSON.stringify({ target: new URL(target).origin })};\n`);
+  }
   const file = path.normalize(path.join(root, rel === '/' ? 'index.html' : rel));
   if (!file.startsWith(root) || file.includes(`${path.sep}node_modules${path.sep}`)) { res.writeHead(403); return res.end(); }
   fs.readFile(file, (err, data) => {

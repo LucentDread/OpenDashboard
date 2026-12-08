@@ -46,14 +46,16 @@
     constructor() {
       this.mode = 'mock';
       this.url = '';
+      this.relay = false; // page servie par tools/serve.js : /graphql toujours sur la même origine
       this.token = '';
       this.mock = null;
       this.log = [];
       this.listeners = new Set();
     }
 
-    configure({ mode, url, token, mock }) {
+    configure({ mode, url, token, mock, relay }) {
       if (mode) this.mode = mode;
+      if (relay !== undefined) this.relay = !!relay;
       if (url !== undefined) this.url = url;
       if (token !== undefined) this.token = token;
       if (mock) this.mock = mock;
@@ -73,13 +75,27 @@
           payload = await this.mock.execute(query, variables);
         } else {
           // URL vide : même origine que la page (page servie par le nginx d’OpenCTI ou par tools/serve.js).
-          const sameOrigin = !this.url && typeof location !== 'undefined' && /^https?:$/.test(location.protocol);
-          if (!this.url && !sameOrigin) throw new Error('URL OpenCTI manquante (Réglages).');
-          const res = await fetch((sameOrigin ? '' : this.url.replace(/\/+$/, '')) + '/graphql', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
-            body: JSON.stringify({ query, variables }),
-          });
+          // Relais : l’URL des Réglages est ignorée, la page appelle son propre serveur.
+          const sameOrigin = this.relay || (!this.url && typeof location !== 'undefined' && /^https?:$/.test(location.protocol));
+          if (!sameOrigin && !this.url) throw new Error('URL OpenCTI manquante (Réglages).');
+          const endpoint = (sameOrigin ? '' : this.url.replace(/\/+$/, '')) + '/graphql';
+          let res;
+          try {
+            res = await fetch(endpoint, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', ...(this.token ? { Authorization: `Bearer ${this.token}` } : {}) },
+              body: JSON.stringify({ query, variables }),
+            });
+          } catch (e) {
+            const here = typeof location !== 'undefined' ? location.origin : '';
+            let there = endpoint;
+            try { there = new URL(endpoint, typeof location !== 'undefined' ? location.href : undefined).origin; } catch { /* URL invalide */ }
+            if (here && there !== here) {
+              throw new Error(`Appel bloqué par le navigateur (CORS) : la page est sur ${here === 'null' ? 'file://' : here}, l’API sur ${there}. `
+                + 'Servez la page par le même serveur qu’OpenCTI ou par tools/serve.js, et laissez l’URL vide dans Réglages.');
+            }
+            throw new Error(`Serveur injoignable (${endpoint}) : ${e.message}`);
+          }
           if (!res.ok) throw new Error(`HTTP ${res.status} ${res.statusText}`);
           payload = await res.json();
         }

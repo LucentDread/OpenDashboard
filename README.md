@@ -94,7 +94,7 @@ node tools/serve.js --target https://opencti.interne --host 0.0.0.0 --port 8080 
 
 Le serveur sert les fichiers et relaie `/graphql` vers l’instance : même origine, pas de CORS. Le jeton passe tel quel vers OpenCTI et n’est jamais écrit sur disque. Le serveur parle en HTTP : pour un usage partagé, préférez l’option A (HTTPS) ou placez-le derrière un proxy TLS.
 
-Dans **Réglages**, laisser l’URL vide (ou mettre `http://<serveur>:8080`).
+La page détecte qu’elle passe par ce relais : toutes les requêtes vont vers `/graphql` du relais, **quelle que soit l’URL** saisie dans Réglages (elle ne sert alors qu’aux liens « Ouvrir dans OpenCTI »). La barre du haut affiche « OpenCTI · relais … → … ».
 
 ### 3. Régler la page
 

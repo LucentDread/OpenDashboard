@@ -131,12 +131,14 @@
     window.OD_CONFIG || {}, // valeurs par défaut du déploiement (config.js)
     store.get('od.settings', {}),
   );
+  // Défini par tools/serve.js quand il relaie /graphql (servi avec config.js).
+  const relay = window.OD_RELAY || null;
   const transport = new OD.Transport();
   const engine = new OD.Engine(transport);
   let mockPromise = null;
 
   function applySettings() {
-    transport.configure({ mode: settings.mode, url: settings.url, token: settings.token });
+    transport.configure({ mode: settings.mode, url: settings.url, token: settings.token, relay: !!relay });
     Object.assign(engine.options, {
       relatedStrategy: settings.strategy,
       pageSize: Number(settings.pageSize) || 500,
@@ -179,6 +181,10 @@
     if (settings.mode === 'mock') {
       if (!mockPromise) return setSource('', 'Mock');
       mockPromise.then((s) => setSource('ok', `Mock 6.7.7 · ${s.stats.entities} entités · ${s.stats.relationships} relations`)).catch(() => {});
+    } else if (relay) {
+      setSource('ok', `OpenCTI · relais ${location.host} → ${relay.target}`);
+    } else if (!settings.url && /^https?:$/.test(location.protocol)) {
+      setSource('ok', `OpenCTI · ${location.host}`);
     } else {
       let host = settings.url;
       try { host = new URL(settings.url).host; } catch { /* URL incomplète */ }
@@ -678,7 +684,7 @@
   }
   const truncate = (s, n) => (s.length > n ? `${s.slice(0, n)}\n… (${s.length - n} caractères de plus)` : s);
   function curl(e) {
-    const url = (settings.url || 'https://opencti.exemple.fr').replace(/\/+$/, '') + '/graphql';
+    const url = ((relay && relay.target) || settings.url || 'https://opencti.exemple.fr').replace(/\/+$/, '') + '/graphql';
     const body = JSON.stringify({ query: e.query.replace(/\s+/g, ' '), variables: e.variables }).replace(/'/g, "'\\''");
     return `curl -s '${url}' -H 'Content-Type: application/json' -H "Authorization: Bearer $OPENCTI_TOKEN" --data '${body}'`;
   }
@@ -694,7 +700,10 @@
     $('#set-strategy').value = settings.strategy;
     $('#set-page').value = settings.pageSize;
     $('#set-max').value = settings.maxItems;
-    $('#live-note').hidden = settings.mode !== 'live';
+    $('#live-note').hidden = settings.mode !== 'live' || !!relay;
+    const rn = $('#relay-note');
+    rn.hidden = !relay;
+    if (relay) rn.textContent = `Page servie par le relais tools/serve.js : les requêtes passent par ${location.host} vers ${relay.target}. Le champ URL est ignoré pour les requêtes (il sert seulement aux liens « Ouvrir dans OpenCTI »).`;
   }
   function readSettings() {
     settings.mode = $('#mode-live').checked ? 'live' : 'mock';
@@ -771,7 +780,7 @@
         const d = await transport.request('query ODAbout { about { version } }', {}, 'Test de connexion');
         out.textContent = `Connecté · OpenCTI ${d.about.version}`;
       } catch (e) {
-        out.textContent = `Échec : ${e.message}${settings.mode === 'live' ? ' (vérifiez l’URL, le jeton et la configuration CORS)' : ''}`;
+        out.textContent = `Échec : ${e.message}${settings.mode === 'live' && !/CORS/.test(e.message) ? ' (vérifiez l’URL et le jeton)' : ''}`;
       }
     });
     $('#source-pill').addEventListener('click', () => go('reglages'));

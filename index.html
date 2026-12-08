@@ -651,7 +651,7 @@ dialog textarea { min-height: 260px; }
         <div class="panel-body">
           <div class="radio-cards">
             <label><b><input type="radio" name="mode" value="mock" id="mode-mock"> Mock intégré</b><small>Instance OpenCTI simulée dans le navigateur, avec un jeu de données fictif. Le schéma reprend celui d’OpenCTI 6.7.7.</small></label>
-            <label><b><input type="radio" name="mode" value="live" id="mode-live"> Instance OpenCTI</b><small>Appels directs à <code>/graphql</code> avec un jeton API. Le navigateur doit pouvoir joindre l’instance (CORS).</small></label>
+            <label><b><input type="radio" name="mode" value="live" id="mode-live"> Instance OpenCTI</b><small>Requêtes <code>/graphql</code> avec votre jeton API. La page doit être servie par le même serveur qu’OpenCTI ou par <code>tools/serve.js</code>.</small></label>
           </div>
           <div class="two">
             <label class="field"><span>URL de la plateforme</span><input type="url" id="set-url" placeholder="vide = même serveur que cette page" autocomplete="off"></label>
@@ -659,6 +659,7 @@ dialog textarea { min-height: 260px; }
           </div>
           <label class="check"><input type="checkbox" id="set-remember"> Mémoriser le jeton sur cet appareil</label>
           <p class="note" id="live-note" hidden>Dans l’aperçu claude.ai, les appels vers une autre adresse sont bloqués. Pour une vraie instance, ouvrez <code>index.html</code> depuis le dépôt (voir README).</p>
+          <p class="note" id="relay-note" hidden></p>
           <div class="btn-row">
             <button class="btn primary" type="submit">Enregistrer</button>
             <button class="btn" type="button" id="test-conn">Tester la connexion</button>
