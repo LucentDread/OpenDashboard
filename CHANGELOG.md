@@ -1,5 +1,11 @@
 # Changements
 
+## 0.2.1 — 2026-12-08
+
+### Corrections
+- Graphiques temporels : les dates sont rangées par jour, semaine, mois, trimestre ou année **en heure locale**, comme les dates affichées et les bornes de la temporalité. Avant, le découpage se faisait en UTC : à Paris, une période « du 1er janvier au 31 mars » affichait une colonne de décembre en trop, et à l’ouest de Greenwich, une colonne d’avril. Une date proche de minuit pouvait aussi tomber dans le mauvais mois ou la mauvaise semaine.
+- Tests : ils passent dans n’importe quel fuseau horaire (vérifiés de UTC−11 à UTC+14). `npm test` exécute de nouveau toutes les suites.
+
 ## 0.2.0 — 2026-12-08
 
 Validé sur une vraie instance OpenCTI 6.7.7.
