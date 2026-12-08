@@ -793,7 +793,7 @@
       readSettings(); saveSettings(); applySettings();
       engine.resetCaches(); ensureReady().then(loadRelMap).catch(() => {});
       toast('Réglages enregistrés');
-      if (before !== settings.mode) { ensureReady().catch(() => {}); OD.dash.refreshAll(); }
+      if (before !== settings.mode) { ensureReady().catch(() => {}); OD.dash.refreshAll(); } else OD.dash.loadPublished(); // jeton changé : publications de cet utilisateur
     });
     $('#test-conn').addEventListener('click', async () => {
       readSettings(); applySettings();

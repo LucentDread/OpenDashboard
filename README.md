@@ -121,6 +121,18 @@ Dans le **navigateur** de chaque utilisateur (`localStorage`), pas sur le serveu
 
 Changer l’adresse de la page (autre serveur, autre port) revient à changer de stockage : exporter avant, importer après.
 
+#### Publier un tableau pour tous les utilisateurs
+
+Avec `tools/serve.js` (option B, lancé avec `--target`), menu **Gérer ⋯ → Publier** : le tableau devient visible par **tous les utilisateurs de ce serveur**, dans le groupe « Publiés » de la liste des tableaux.
+
+- **En lecture seule** pour les autres. « Gérer ⋯ → Copier dans mes tableaux » en fait une copie locale modifiable. La temporalité peut être changée le temps de la consultation.
+- **Chacun voit les données selon ses propres droits OpenCTI.** Seule la *définition* du tableau est partagée (requêtes, widgets, mise en page), jamais les données ni le jeton de l'auteur.
+- **Mises à jour.** Vos modifications restent locales jusqu’à **Mettre à jour la publication**. **Retirer la publication** la supprime pour tous, mais votre tableau local est conservé.
+- **Droits.** Seuls l’auteur et les administrateurs OpenCTI (capacité `BYPASS` ou `SETTINGS_SETACCESSES`) peuvent modifier ou retirer une publication. Le serveur identifie chaque appel par le jeton OpenCTI de l’utilisateur (requête `me` sur l’instance) : sans jeton valide, il ne lit ni n’écrit rien.
+- **Stockage.** Fichier `data/published-dashboards.json` (modifiable avec `--published <fichier>`). Le dossier `data/` n’est pas servi par le serveur. Sauvegardez ce fichier avec le reste du serveur.
+- **Lien direct.** Un tableau publié a une adresse partageable (`#tableau/pub-…`).
+- Avec un autre serveur web (reverse proxy seul) ou en `file://`, la publication n’est pas disponible : utilisez l’export JSON.
+
 ### Mettre à jour
 
 Remplacer les fichiers par ceux de la nouvelle version, en gardant votre `config.js`. Les tableaux de bord stockés dans les navigateurs sont migrés automatiquement.

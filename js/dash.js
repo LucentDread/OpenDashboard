@@ -2,7 +2,9 @@
  * OpenDashboard — tableaux de bord multiples et personnalisables.
  *
  * Stockage local : od.dashboards = { version, activeId, items: [Dashboard] }
- * Dashboard = { id, title, description, time: Temporalité (js/time.js), widgets: [Widget] }
+ * Dashboard = { id, title, description, time: Temporalité (js/time.js), widgets: [Widget], pub?: { id, at } }
+ * Tableaux publiés : servis par tools/serve.js (/api/published), partagés entre utilisateurs,
+ * affichés en lecture seule (id « pub-<id> », readOnly, pubInfo) et jamais stockés localement.
  * Mise en page : grille de 12 colonnes, lignes de 72 px. En mode « mise en page »,
  * chaque widget se déplace par sa poignée et se redimensionne par son coin.
  */
@@ -16,6 +18,7 @@
   let current = null;           // tableau affiché
   const observers = new Map();  // id widget → ResizeObserver
   const cache = new Map();      // id widget → { data, key }
+  const published = { items: [], me: null, loaded: false, loading: null, error: null };
 
   // ---------------------------------------------------------------------------
   // Stockage et migration
@@ -37,13 +40,108 @@
     s.items.forEach((d) => { d.widgets = (d.widgets || []).map(WG().migrate); d.time = OD.time.migrate(d.time || d.period); delete d.period; });
     return s;
   }
-  const save = () => { if (current) current.updated = new Date().toISOString(); app.store.set('od.dashboards', state); };
-  const byId = (id) => state.items.find((d) => d.id === id);
+  const save = () => { if (current && !current.readOnly) current.updated = new Date().toISOString(); app.store.set('od.dashboards', state); };
+  const byId = (id) => state.items.find((d) => d.id === id) || published.items.find((d) => d.id === id);
+
+  // ---------------------------------------------------------------------------
+  // Publication (tools/serve.js)
+  // ---------------------------------------------------------------------------
+  const PUB = 'pub-';
+  const canPublish = () => !!(window.OD_RELAY && window.OD_RELAY.publish) && app.settings.mode === 'live';
+  const pubUnavailable = () => (window.OD_RELAY && window.OD_RELAY.publish
+    ? 'Passez en mode « Instance OpenCTI » dans les Réglages.'
+    : 'La publication passe par le serveur tools/serve.js (lancé avec --target) : ouvrez la page servie par lui.');
+  async function api(method, path, body) {
+    const res = await fetch(`api/published${path}`, {
+      method,
+      headers: { 'Content-Type': 'application/json', ...(app.settings.token ? { Authorization: `Bearer ${app.settings.token}` } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
+    return data;
+  }
+  const strip = (d) => { const { readOnly, pubInfo, pub, ...rest } = app.clone(d); return rest; };
+  function toPublishedDashboard(it) {
+    const d = app.clone(it.dashboard);
+    d.id = PUB + it.id;
+    d.widgets = (d.widgets || []).map(WG().migrate);
+    d.time = OD.time.migrate(d.time || d.period); delete d.period;
+    d.readOnly = true;
+    d.pubInfo = { id: it.id, author: it.author, published_at: it.published_at, updated_at: it.updated_at,
+      mine: !!published.me && it.author.id === published.me.id };
+    return d;
+  }
+  /** Recharge la liste des tableaux publiés. */
+  function loadPublished() {
+    if (!canPublish()) { published.loaded = true; published.items = []; return Promise.resolve(); }
+    if (published.loading) return published.loading;
+    published.loading = api('GET', '')
+      .then((r) => {
+        published.me = r.me;
+        published.items = r.items.map(toPublishedDashboard).sort((a, b) => a.title.localeCompare(b.title, 'fr'));
+        published.error = null;
+      })
+      .catch((e) => { published.error = e.message; published.items = []; })
+      .finally(() => {
+        published.loaded = true; published.loading = null;
+        if (current && current.readOnly) {
+          const fresh = byId(current.id);
+          if (fresh) { current = fresh; renderAll(); } else { current = null; show(null); }
+        } else if (current) renderHeader();
+      });
+    return published.loading;
+  }
+  async function publish(d) {
+    if (!canPublish()) { app.toast(pubUnavailable()); return; }
+    try {
+      if (d.pub) {
+        try { await api('PUT', `/${d.pub.id}`, { dashboard: strip(d) }); }
+        catch (e) {
+          if (e.status !== 404) throw e;
+          if (!confirm('La publication de ce tableau a été retirée entre-temps. Le publier à nouveau ?')) { delete d.pub; save(); renderHeader(); return; }
+          delete d.pub; return publish(d);
+        }
+        d.pub.at = new Date().toISOString();
+        app.toast('Publication mise à jour : tous les utilisateurs voient cette version');
+      } else {
+        if (!confirm(`Publier « ${d.title} » ? Tous les utilisateurs de ce serveur le verront (en lecture seule), avec leurs propres droits OpenCTI.`)) return;
+        const it = await api('POST', '', { dashboard: strip(d) });
+        d.pub = { id: it.id, at: it.published_at };
+        app.toast('Tableau publié');
+      }
+      save(); await loadPublished(); renderHeader();
+    } catch (e) { app.toast(`Publication impossible : ${e.message}`); }
+  }
+  async function unpublish(pubId, title) {
+    if (!confirm(`Retirer la publication « ${title} » ? Les autres utilisateurs ne le verront plus (votre tableau local, s’il existe, est conservé).`)) return;
+    try {
+      await api('DELETE', `/${pubId}`);
+    } catch (e) { if (e.status !== 404) { app.toast(`Retrait impossible : ${e.message}`); return; } }
+    state.items.forEach((x) => { if (x.pub && x.pub.id === pubId) delete x.pub; });
+    save();
+    app.toast('Publication retirée');
+    if (current && current.readOnly && current.pubInfo.id === pubId) { current = null; await loadPublished(); show(state.items.some((x) => x.id === state.activeId) ? state.activeId : state.items[0].id); }
+    else { await loadPublished(); renderHeader(); }
+  }
+  function copyToMine(d) {
+    const c = strip(d);
+    c.id = uid('d'); c.title = `${d.title} (copie)`;
+    c.widgets.forEach((w) => { w.id = uid('w'); });
+    state.items.push(c); save(); app.go(`tableau/${c.id}`); app.toast('Copié dans vos tableaux : vous pouvez le modifier');
+  }
+
 
   // ---------------------------------------------------------------------------
   // Affichage
   // ---------------------------------------------------------------------------
   function show(id) {
+    const wanted = id || state.activeId;
+    if (wanted && wanted.startsWith(PUB) && !byId(wanted) && !published.loaded && canPublish()) {
+      loadPublished().then(() => show(id));
+      return;
+    }
+    if (id && id.startsWith(PUB) && !byId(id) && published.loaded) app.toast('Tableau publié introuvable (retiré ?)');
     const d = (id && byId(id)) || byId(state.activeId) || state.items[0];
     if (!d) { newDashboard(); return; }
     if (current !== d) { current = d; state.activeId = d.id; save(); renderAll(); }
@@ -51,7 +149,27 @@
   }
 
   function renderHeader() {
-    $('#dash-select').replaceChildren(...state.items.map((d) => h('option', { value: d.id, selected: d === current ? 'selected' : null }, `${d.title} (${d.widgets.length})`)));
+    const opt = (d, label) => h('option', { value: d.id, selected: d === current ? 'selected' : null }, label || `${d.title} (${d.widgets.length})`);
+    $('#dash-select').replaceChildren(...(published.items.length
+      ? [h('optgroup', { label: 'Mes tableaux' }, state.items.map((d) => opt(d, `${d.title} (${d.widgets.length})${d.pub ? ' · publié' : ''}`))),
+        h('optgroup', { label: 'Publiés' }, published.items.map((d) => opt(d, `${d.title} — ${d.pubInfo.mine ? 'vous' : d.pubInfo.author.name}`)))]
+      : state.items.map((d) => opt(d, `${d.title} (${d.widgets.length})${d.pub ? ' · publié' : ''}`))));
+    const ro = !!current.readOnly;
+    if (ro) layoutMode = false;
+    let pubLine = $('#dash-pub');
+    if (!pubLine) { pubLine = h('p', { id: 'dash-pub', class: 'pub-line' }); $('#dash-desc').after(pubLine); }
+    const day = (x) => new Date(x).toLocaleString('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (ro) {
+      const i = current.pubInfo;
+      pubLine.replaceChildren(h('span', { class: 'chip pub' }, 'Publié'),
+        ` par ${i.mine ? 'vous' : i.author.name} · ${i.updated_at !== i.published_at ? `mis à jour le ${day(i.updated_at)}` : `le ${day(i.published_at)}`} · lecture seule (« Gérer ⋯ » → « Copier dans mes tableaux » pour le modifier)`);
+    } else if (current.pub) {
+      pubLine.replaceChildren(h('span', { class: 'chip pub' }, 'Publié'), ` · version partagée du ${day(current.pub.at)} ; vos modifications restent locales jusqu’à « Mettre à jour la publication »`);
+    }
+    pubLine.hidden = !ro && !current.pub;
+    $('#dash-layout').hidden = ro;
+    $('#dash-add').hidden = ro;
+    $('#dash-grid').classList.toggle('readonly', ro);
     $('#dash-title').textContent = current.title;
     $('#dash-desc').textContent = current.description || '';
     $('#dash-desc').hidden = !current.description;
@@ -69,6 +187,10 @@
     observers.forEach((o) => o.disconnect()); observers.clear();
     renderHeader();
     const grid = $('#dash-grid');
+    if (!current.widgets.length && current.readOnly) {
+      grid.replaceChildren(h('div', { class: 'panel', style: 'grid-column:span 12' }, h('div', { class: 'empty' }, 'Ce tableau publié est vide.')));
+      return;
+    }
     if (!current.widgets.length) {
       grid.replaceChildren(h('div', { class: 'panel', style: 'grid-column:span 12' }, h('div', { class: 'empty' },
         'Ce tableau est vide. ', h('button', { type: 'button', class: 'btn small primary', onclick: () => openEditor(WG().blank('number'), { isNew: true }) }, '+ Ajouter un widget'),
@@ -104,8 +226,8 @@
         h('h3', { title: w.title }, w.title),
         h('div', { class: 'btn-row wactions' },
           w.type !== 'text' ? h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Rafraîchir', title: 'Rafraîchir', onclick: () => runWidget(w, true) }, '↻') : null,
-          h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Modifier', title: `Modifier (${T.name})`, onclick: () => openEditor(app.clone(w)) }, '✎'),
-          menu)),
+          current.readOnly ? null : h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Modifier', title: `Modifier (${T.name})`, onclick: () => openEditor(app.clone(w)) }, '✎'),
+          current.readOnly ? null : menu)),
       h('div', { class: 'panel-body' }, h('div', { class: 'loading' }, 'Chargement…')),
       h('div', { class: 'w-meta' }),
       h('span', { class: 'resize', title: 'Redimensionner', 'aria-label': 'Redimensionner le widget' }));
@@ -248,7 +370,23 @@
 
   function dashMenu() {
     const d = current;
+    if (d.readOnly) {
+      const i = d.pubInfo;
+      return [
+        ['Copier dans mes tableaux', 'Copie locale modifiable', () => copyToMine(d)],
+        ['Exporter / importer', 'JSON de ce tableau ou de tous', openIo],
+        ['Actualiser les publications', 'Recharger les tableaux publiés', () => loadPublished().then(() => app.toast(published.error ? `Publications indisponibles : ${published.error}` : 'Publications à jour'))],
+        (i.mine || (published.me && published.me.admin)) ? ['Retirer la publication', i.mine ? 'Plus visible par les autres utilisateurs' : `Publié par ${i.author.name} (droit administrateur)`, () => unpublish(i.id, d.title), 'danger'] : null,
+      ].filter(Boolean);
+    }
+    const pubItems = !canPublish()
+      ? [['Publier', pubUnavailable(), () => app.toast(pubUnavailable())]]
+      : d.pub
+        ? [['Mettre à jour la publication', 'Remplacer la version partagée par celle-ci', () => publish(d)],
+          ['Retirer la publication', 'Plus visible par les autres utilisateurs', () => unpublish(d.pub.id, d.title), 'danger']]
+        : [['Publier', 'Visible par tous les utilisateurs, en lecture seule', () => publish(d)]];
     return [
+      ...pubItems,
       ['Renommer / décrire', 'Titre et description', () => formDialog('Propriétés du tableau', [{ key: 'title', label: 'Titre', value: d.title, required: true }, { key: 'description', label: 'Description', type: 'textarea', value: d.description }], (v) => { d.title = v.title || d.title; d.description = v.description; save(); renderHeader(); })],
       ['Dupliquer', 'Copie complète de ce tableau', () => { const c = app.clone(d); c.id = uid('d'); c.title += ' (copie)'; c.widgets.forEach((w) => { w.id = uid('w'); }); state.items.push(c); save(); app.go(`tableau/${c.id}`); app.toast('Tableau dupliqué'); }],
       ['Exporter / importer', 'JSON de ce tableau ou de tous', openIo],
@@ -269,7 +407,7 @@
   function openIo() {
     const dlg = $('#io-dialog');
     $('#io-scope').value = 'one';
-    const fill = () => { $('#io-text').value = JSON.stringify($('#io-scope').value === 'all' ? state : current, null, 2); };
+    const fill = () => { $('#io-text').value = JSON.stringify($('#io-scope').value === 'all' ? state : current.readOnly ? strip(current) : current, null, 2); };
     $('#io-scope').onchange = fill;
     fill();
     $('#io-error').hidden = true;
@@ -412,7 +550,8 @@
     w.dataSelection = [{ label: '', query }];
     w.params.dateField = WG().defaultDateField(query);
     // Depuis l'explorateur, le tableau courant n'est pas forcément encore chargé.
-    show(current ? current.id : state.activeId);
+    const local = current && !current.readOnly ? current : (state.items.find((d) => d.id === state.activeId) || state.items[0]);
+    show(local.id);
     app.go(`tableau/${current.id}`);
     openEditor(w, { isNew: true });
   }
@@ -639,6 +778,7 @@
     app = a; ({ h, $, $$ } = a);
     state = load();
     save();
+    loadPublished();
     $('#dash-select').addEventListener('change', (e) => app.go(`tableau/${e.target.value}`));
     $('#dash-new').addEventListener('click', newDashboard);
     $('#dash-time').addEventListener('click', openTimeDialog);
@@ -659,7 +799,7 @@
     });
   }
 
-  function refreshAll() { cache.clear(); if (current) renderAll(); }
+  function refreshAll() { cache.clear(); published.loaded = false; loadPublished(); if (current) renderAll(); }
 
-  OD.dash = { init, show, refreshAll, newWidgetFromQuery, openEntity, _state: () => state };
+  OD.dash = { init, show, refreshAll, newWidgetFromQuery, openEntity, loadPublished, _state: () => state, _published: () => published };
 })(typeof window !== 'undefined' ? window : globalThis);

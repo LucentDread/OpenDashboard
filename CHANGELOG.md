@@ -2,6 +2,10 @@
 
 ## Non publié
 
+### Tableaux publiés
+- **Publier** un tableau (menu Gérer ⋯) : visible par tous les utilisateurs du serveur `tools/serve.js`, en lecture seule. Mise à jour, retrait, copie locale et lien direct.
+- `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
+
 ### Nouveautés
 - **Statut du workflow** (rapports, et tout type pour lequel un workflow est configuré dans OpenCTI) :
   - condition « Statut » dans le constructeur de requêtes (`{ "status": ["NEW", "IN_PROGRESS"] }`, exclusion possible). Les noms de modèles sont résolus en identifiants de modèle et envoyés sur `workflow_id` : un même filtre couvre les statuts de tous les types ;
@@ -14,6 +18,7 @@
   - colonnes au choix et dans l’ordre voulu (éditeur du widget), tri par clic sur l’en-tête ;
   - toutes les entités de la requête, au lieu des seules lignes qui tenaient dans la hauteur du widget : les lignes sont ajoutées au fil du défilement. Même chose pour la Chronologie (60 entités au plus jusqu’ici) ;
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
+
 ### Corrections
 - **Ouvrir dans OpenCTI, actions en masse appliquées à toutes les entités du type** : avec « tout sélectionner », OpenCTI retirait le filtre `ids` de la tâche en masse. Le statut, les libellés ou l’ajout à un groupement visaient alors tous les rapports, ou toutes les entités sur *Données → Entités*. Les liens filtrent désormais sur `internal_id`, une clé conservée dans les tâches.
 - « Description contient … » ne trouvait rien sur une vraie instance : OpenCTI cherche `contains` dans le sous-champ `.keyword`, absent pour la description. Ces conditions passent désormais par l’opérateur plein texte `search`. Le mock reproduit ce comportement d’OpenCTI.
