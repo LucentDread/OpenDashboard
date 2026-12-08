@@ -115,7 +115,7 @@
   // Table des relations : copie embarquée (OpenCTI 6.7.7) en attendant celle de l'instance.
   let relMap = { mapping: (OD.relationsMapping || {}).mapping || {}, source: 'embarquée' };
   function loadRelMap() {
-    engine.relationsMapping().then((m) => { relMap = m; if (draft) renderBuilder(); }).catch(() => {});
+    engine.relationsMapping().then((m) => { relMap = m; const cur = B; builders.forEach((b) => renderBuilder(b)); B = cur; }).catch(() => {});
   }
 
   // ---------------------------------------------------------------------------
@@ -206,7 +206,22 @@
   // ---------------------------------------------------------------------------
   // Constructeur de requêtes
   // ---------------------------------------------------------------------------
-  let draft = null;       // requête en cours d'édition (DSL)
+  // Un constructeur = une requête en cours d'édition (DSL) + l'élément qui l'affiche.
+  // L'explorateur et la recherche avancée ont chacun le leur. Les fonctions de rendu
+  // ci-dessous travaillent sur « B », le constructeur actif : il est fixé au rendu et
+  // à chaque interaction (écouteurs en phase de capture sur son conteneur).
+  const builders = [];
+  let B = null;
+  function makeBuilder(rootSel, onSync, { verb = 'Chercher' } = {}) {
+    const b = { draft: null, rootSel, onSync, verb, bound: false };
+    builders.push(b);
+    return b;
+  }
+  const EX = makeBuilder('#builder', (q) => {
+    $('#sentence').innerHTML = `Recherche : ${phrase(q)}.`;
+    if (document.activeElement !== $('#json')) $('#json').value = JSON.stringify(q, null, 2);
+    store.set('od.draft', EX.draft);
+  });
   let lastRun = null;     // dernier résultat de l'explorateur
 
   const isGroup = (c) => c && (Array.isArray(c.all) || Array.isArray(c.any));
@@ -422,17 +437,20 @@
     return select;
   }
 
-  function renderBuilder() {
-    const root = $('#builder');
-    root.replaceChildren(renderQueryBox(draft, { nested: false, verb: 'Chercher' }));
-    syncDraft();
+  function renderBuilder(b = B) {
+    if (!b || !b.draft) return;
+    B = b;
+    const root = $(b.rootSel);
+    if (!b.bound) {
+      ['pointerdown', 'mousedown', 'focusin', 'keydown', 'input', 'change', 'click'].forEach((ev) => root.addEventListener(ev, () => { B = b; }, true));
+      b.bound = true;
+    }
+    root.replaceChildren(renderQueryBox(b.draft, { nested: false, verb: b.verb }));
+    syncDraft(b);
   }
 
-  function syncDraft() {
-    const q = cleanQuery(draft);
-    $('#sentence').innerHTML = `Recherche : ${phrase(q)}.`;
-    if (document.activeElement !== $('#json')) $('#json').value = JSON.stringify(q, null, 2);
-    store.set('od.draft', draft);
+  function syncDraft(b = B) {
+    if (b && b.draft) b.onSync(cleanQuery(b.draft));
   }
 
   function renderQueryBox(q, { nested, verb, help }) {
@@ -566,9 +584,9 @@
   // ---------------------------------------------------------------------------
   // Exécution dans l'explorateur
   // ---------------------------------------------------------------------------
-  function renderPlan(plan) {
+  function renderPlan(plan, el = $('#plan')) {
     const ICO = { sub: '↳', lookup: '⌕', rel: '⇄', final: '■' };
-    $('#plan').replaceChildren(...plan.map((s) => h('li', { class: `${s.status}${s.kind === 'final' ? ' final' : ''}` },
+    el.replaceChildren(...plan.map((s) => h('li', { class: `${s.status}${s.kind === 'final' ? ' final' : ''}` },
       h('span', { class: 'ico' }, s.status === 'running' ? '…' : ICO[s.kind] || '·'),
       h('span', { style: `padding-left:${s.depth * 14}px` }, s.label,
         s.warn ? h('span', { class: 'warn' }, `⚠ ${s.warn}`) : null,
@@ -577,7 +595,7 @@
   }
 
   async function runExplorer() {
-    const q = cleanQuery(draft);
+    const q = cleanQuery(EX.draft);
     const btn = $('#run');
     btn.disabled = true; btn.textContent = 'Exécution…';
     $('#run-error').hidden = true;
@@ -716,8 +734,8 @@
   function loadExample(id) {
     const ex = OD.examples.find((e) => e.id === id);
     if (!ex) return;
-    draft = normalize(clone(ex.query));
-    renderBuilder();
+    EX.draft = normalize(clone(ex.query));
+    renderBuilder(EX);
   }
 
   function init() {
@@ -728,7 +746,7 @@
     $('#example-select').addEventListener('change', (e) => { if (e.target.value) { loadExample(e.target.value); runExplorer(); } });
 
     const saved = store.get('od.draft', null);
-    if (saved && saved.type) { draft = normalize(saved); renderBuilder(); }
+    if (saved && saved.type) { EX.draft = normalize(saved); renderBuilder(EX); }
     else { $('#example-select').value = OD.examples[0].id; loadExample(OD.examples[0].id); }
 
     $('#run').addEventListener('click', runExplorer);
@@ -736,9 +754,9 @@
       try {
         const q = JSON.parse($('#json').value);
         if (!q.type) throw new Error('le champ "type" est obligatoire');
-        draft = normalize(q);
+        EX.draft = normalize(q);
         $('#json-error').hidden = true;
-        renderBuilder();
+        renderBuilder(EX);
         toast('JSON appliqué');
       } catch (e) { $('#json-error').hidden = false; $('#json-error').textContent = `JSON invalide : ${e.message}`; }
     });
@@ -792,9 +810,9 @@
   let seriesEdit = null;
   function editSeries(query, { title, onSave, onCancel }) {
     seriesEdit = { title, onSave, onCancel };
-    draft = normalize(clone(query));
+    EX.draft = normalize(clone(query));
     $('#example-select').value = '';
-    renderBuilder();
+    renderBuilder(EX);
     renderEditBanner();
     go('explorateur');
     runExplorer();
@@ -819,8 +837,8 @@
     openctiLink,
     h, $, $$, store, clone, toast, copy, picker, sel, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
     resultsTable, tlpChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
-    currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,
-    exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(); go('explorateur'); runExplorer(); },
+    currentQuery: () => (EX.draft ? cleanQuery(EX.draft) : null), cleanQuery, normalize, makeBuilder, renderBuilder, renderPlan,
+    exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); EX.draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(EX); go('explorateur'); runExplorer(); },
   };
   OD.app = app;
   OD.app.init = init;

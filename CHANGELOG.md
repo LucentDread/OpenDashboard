@@ -1,5 +1,16 @@
 # Changements
 
+## 0.3.0 — 2026-12-08
+
+### Nouveautés
+- Recherche : mode **Requête en profondeur**. Le constructeur de requêtes imbriquées de l’explorateur, avec les résultats sous forme de recherche (liste, facettes par type, tri, fiche entité) et le plan d’exécution, pour tester la pertinence d’une requête avant d’en faire un widget.
+- Transfert de la requête testée : **Créer un widget**, **Mettre dans un widget…** (remplacer la requête ou une série d’un widget existant, ou ajouter une série), **Ouvrir dans l’explorateur**.
+- Éditeur de widget : **Tester dans la recherche** sur chaque sélection de données, avec retour à l’éditeur après validation.
+
+### Corrections
+- « Enregistrer comme widget » depuis l’explorateur ou la recherche, sans être passé par l’onglet Tableaux de bord depuis l’ouverture de la page : l’éditeur ne s’ouvrait pas.
+- Les éléments masqués (bandeau d’édition de l’explorateur, notamment) pouvaient rester affichés quand leur style imposait un affichage.
+
 ## 0.2.2 — 2026-12-08
 
 ### Corrections

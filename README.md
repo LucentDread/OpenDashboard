@@ -10,7 +10,7 @@ OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résu
 
 C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
 
-Version actuelle : **0.2.2** (validée sur une instance OpenCTI 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
+Version actuelle : **0.3.0** (validée sur une instance OpenCTI 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
 
 ## Ce que fait l’outil
 
@@ -37,10 +37,10 @@ Il n’y a **rien à installer** pour l’utiliser : pas de `npm install`, pas d
 
 ### 1. Récupérer la release
 
-Télécharger `opendashboard-0.2.2.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
+Télécharger `opendashboard-0.3.0.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
 
 ```
-opendashboard-0.2.2/
+opendashboard-0.3.0/
   index.html        la page
   config.js         réglages par défaut du déploiement (à adapter)
   js/  vendor/      scripts, polices, fond de carte, graphql-js (mock)
@@ -48,7 +48,7 @@ opendashboard-0.2.2/
   README.md  CHANGELOG.md
 ```
 
-Le contenu de l’archive est identique au dépôt au tag `v0.2.2` ; un `git clone` puis `git checkout v0.2.2` convient aussi.
+Le contenu de l’archive est identique au dépôt au tag `v0.3.0` ; un `git clone` puis `git checkout v0.3.0` convient aussi.
 
 ### 2. Choisir comment servir la page
 
@@ -174,13 +174,27 @@ Chaque condition accepte `"negate": true` (exclure). Exemple, la requête de l�
 
 ## Recherche
 
-L’onglet **Recherche** sert uniquement à retrouver une entité :
+L’onglet **Recherche** a deux modes : **Simple** pour retrouver une entité, **Requête en profondeur** pour tester une requête de widget.
+
+### Mode Simple
 
 - recherche plein texte (nom, alias, description), comme la barre de recherche d’OpenCTI ;
 - facettes par type, comptées par `stixCoreObjectsDistribution` ;
 - filtres libellés, marquages, auteurs, date de création originale, et tout attribut à vocabulaire (motivation première, types de rapport, type de code malveillant, niveau de ressource…), avec tri et pagination. Les valeurs proposées sont **lues dans l’instance** (ou dans le mock) : marquages TLP et PAP, libellés, valeurs de vocabulaire avec leur nombre d’usages ;
 - fiche de l’entité : attributs, relations groupées par type et par sens, conteneurs qui la contiennent ;
 - depuis la fiche, ouverture dans l’explorateur des entités liées ou des rapports qui la contiennent, et lien vers OpenCTI en mode instance.
+
+### Mode Requête en profondeur
+
+Le même constructeur que l’explorateur (sous-requêtes, relations, conteneurs, ET/OU, exclusions), mais avec les résultats affichés comme une recherche : liste d’entités, facettes par type, tri, fiche détaillée au clic. Le but est de **juger la pertinence d’une requête sur les entités qu’elle trouve** avant d’en faire un widget.
+
+- En passant de Simple à Requête en profondeur, la requête reprend le mot-clé et les filtres de la recherche simple (la première fois ; ensuite la dernière requête est gardée).
+- Le plan d’exécution indique le nombre de résultats de chaque sous-requête, pour repérer l’étape trop large ou vide.
+- Transférer la requête :
+  - **Créer un widget** : ouvre l’éditeur d’un nouveau widget (liste par défaut) avec cette requête ;
+  - **Mettre dans un widget…** : choisir un tableau, un widget et l’action (remplacer sa requête, remplacer une de ses séries, ou ajouter une série s’il reste de la place). L’éditeur du widget s’ouvre ensuite : rien n’est enregistré avant « Enregistrer » ;
+  - **Ouvrir dans l’explorateur** : pour voir le `FilterGroup` final ou le JSON.
+- Dans l’autre sens, l’éditeur de widget propose **Tester dans la recherche** pour chaque sélection de données : la requête s’ouvre ici avec un bandeau, on l’ajuste, puis **Valider la requête du widget** revient à l’éditeur.
 
 Un clic sur une entité dans un widget (ligne de liste, favori, part d’une répartition par entité liée…) ouvre **sa page dans OpenCTI**, dans un nouvel onglet, via la route `/dashboard/id/<id>` d’OpenCTI. L’adresse utilisée est l’URL des Réglages ; si elle est vide, c’est le serveur de la page (nginx d’OpenCTI, ou `tools/serve.js`, qui redirige `/dashboard/…` vers l’instance). En mode mock, le clic ouvre la fiche de l’onglet Recherche.
 
