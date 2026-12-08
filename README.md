@@ -336,6 +336,14 @@ L’éditeur de la carte pose deux questions :
 
 Les répartitions par entité liée posent la même question (« Nombre affiché pour chaque valeur »). Le widget signale « ⚠ aucun lien trouvé » quand le nombre de liens choisi ne trouve aucun lien.
 
+**Couleurs de la carte** (section Affichage de l’éditeur, `params.mapColors`) :
+
+- **palette** : bleus du thème (par défaut, suivent le mode clair / sombre) ; séquentielles ColorBrewer (bleus, verts, rouges, oranges, violets, gris, jaune → rouge, jaune → bleu, rose → violet) ; viridis, magma, inferno, plasma, cividis ; divergentes (rouge → jaune → bleu, rouge → blanc → bleu, spectral, rose → vert) ; ou **personnalisée** (deux couleurs, ou trois avec une couleur intermédiaire) ;
+- **inverser** la palette ;
+- **répartition des valeurs en couleurs** : intervalles égaux, **quantiles** (2 à 10 classes : quartiles, quintiles, déciles…), **seuils naturels** (Jenks), **logarithmique**, **dégradé continu**, ou **seuils personnalisés** (ex. `5, 10, 20`).
+
+La légende sous la carte donne les bornes de chaque classe (et le nombre de pays au survol). Exemple : `{ "palette": "ylorrd", "method": "quantile", "classes": 4 }`.
+
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
 
 ### Listes : toutes les entités, sélection et modifications en masse
@@ -383,6 +391,7 @@ js/time.js            temporalité : dates relatives ou précises, intervalles, 
 js/widgets.js         catalogue des 18 widgets, calcul des données, rendu
 js/table.js           tableau d’entités : colonnes, rendu progressif, tri, sélection vers OpenCTI
 js/charts.js          graphiques SVG sans dépendance (anneau, radar, treemap, carte…)
+js/choro.js           palettes et classes de couleurs de la carte (quantiles, Jenks…)
 js/search.js          page Recherche et fiche entité
 js/main.js            démarrage
 js/examples.js        requêtes d’exemple et tableaux de bord par défaut

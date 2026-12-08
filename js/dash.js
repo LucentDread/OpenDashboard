@@ -993,6 +993,57 @@
     return [fieldWrap('Texte (Markdown : # titre, **gras**, *italique*, - liste, [lien](https://…))', ta), fieldDiv('Aperçu', prev)];
   }
 
+  /** Couleurs de la carte : palette (ou personnalisée), inversion, répartition des valeurs en classes. */
+  function mapColorsEditor(w) {
+    const p = w.params;
+    const C = OD.choro;
+    const mc = { ...C.DEFAULT, ...(p.mapColors || {}) };
+    const set = (patch) => {
+      const next = { ...mc, ...patch };
+      // Rien d'autre que les valeurs par défaut : on n'enregistre rien
+      const diff = Object.fromEntries(Object.entries(next).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(C.DEFAULT[k]) && v !== undefined));
+      if (next.palette !== 'custom') delete diff.custom;
+      if (next.method !== 'manual') delete diff.breaks;
+      if (Object.keys(diff).length) p.mapColors = diff; else delete p.mapColors;
+      renderEditor();
+    };
+    const pal = C.PALETTES;
+    const o = (k) => h('option', { value: k, selected: k === mc.palette ? 'selected' : null }, pal[k].label);
+    const keys = Object.keys(pal);
+    const palSel = h('select', { 'aria-label': 'Palette', onchange: (e) => set({ palette: e.target.value, ...(e.target.value === 'custom' && !mc.custom ? { custom: ['#fff3b0', '#e4572e'] } : {}) }) },
+      h('optgroup', { label: 'Par défaut' }, o('theme')),
+      h('optgroup', { label: 'Séquentielles (faible → fort)' }, keys.filter((k) => pal[k].kind === 'seq' && k !== 'theme').map(o)),
+      h('optgroup', { label: 'Divergentes (deux extrêmes)' }, keys.filter((k) => pal[k].kind === 'div').map(o)),
+      h('optgroup', { label: 'Vos couleurs' }, o('custom')));
+    // Aperçu : les couleurs réellement utilisées (classes ou dégradé)
+    const n = mc.method === 'continuous' ? 24 : mc.method === 'manual' ? (mc.breaks || []).length + 1 : Math.max(2, Math.min(10, mc.classes || 6));
+    let theme = null;
+    try { const cs = getComputedStyle(document.documentElement); theme = ['--q200', '--q300', '--q400', '--q500', '--q600', '--q700'].map((v) => cs.getPropertyValue(v).trim()).filter(Boolean); } catch { /* hors navigateur */ }
+    const stops = C.stopsOf(mc, theme);
+    const prev = h('span', { class: 'pal-prev', title: 'Aperçu (de la plus faible à la plus forte valeur)' }, Array.from({ length: n }, (_, i) => h('i', { style: `background:${C.sample(stops, n === 1 ? 1 : i / (n - 1))}` })));
+    const parts = [fieldDiv('Palette', h('div', { class: 'pal-row' }, palSel, prev,
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!mc.reverse, onchange: (e) => set({ reverse: e.target.checked }) }), 'inverser')))];
+    if (mc.palette === 'custom') {
+      const cols = (mc.custom || ['#fff3b0', '#e4572e']).slice();
+      const three = cols.length > 2;
+      const inp = (i, label) => h('label', { class: 'check' }, label, h('input', { type: 'color', value: cols[i] || '#888888', 'aria-label': `Couleur ${label}`, onchange: (e) => { cols[i] = e.target.value; set({ custom: cols.slice() }); } }));
+      parts.push(h('div', { class: 'sub' }, h('div', { class: 'pal-row' },
+        inp(0, 'faible'), three ? inp(1, 'milieu') : null, inp(three ? 2 : 1, 'fort'),
+        h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: three, onchange: (e) => set({ custom: e.target.checked ? [cols[0], '#ffffff', cols[cols.length - 1]] : [cols[0], cols[cols.length - 1]] }) }), 'couleur intermédiaire'))));
+    }
+    const QN = C.QUANTILE_NAMES;
+    const classSel = app.sel([2, 3, 4, 5, 6, 7, 8, 9, 10].map((k) => [String(k), `${k} classes${mc.method === 'quantile' && QN[k] ? ` (${QN[k]})` : ''}`]), String(mc.classes || 6), (v) => set({ classes: Number(v) }), { 'aria-label': 'Nombre de classes' });
+    const methodSel = app.sel(Object.entries(C.METHODS).map(([k, m]) => [k, m.label]), mc.method, (v) => set({ method: v, ...(v === 'manual' && !mc.breaks ? { breaks: [5, 10, 20] } : {}), ...(v === 'quantile' && ![4, 5, 10].includes(mc.classes) ? { classes: 4 } : {}) }), { 'aria-label': 'Répartition des valeurs' });
+    const row = [methodSel];
+    if (!['continuous', 'manual'].includes(mc.method)) row.push(classSel);
+    if (mc.method === 'manual') {
+      row.push(h('input', { type: 'text', value: (mc.breaks || []).join(', '), placeholder: 'ex. 5, 10, 20', 'aria-label': 'Seuils', style: 'flex:1 1 160px; width:auto',
+        onchange: (e) => set({ breaks: e.target.value.split(/[;,\s]+/).map(Number).filter(Number.isFinite).sort((a, b) => a - b) }) }));
+    }
+    parts.push(fieldDiv('Répartition des valeurs en couleurs', h('div', { class: 'pal-row' }, row)), muted(C.METHODS[mc.method]?.help));
+    return parts;
+  }
+
   /** Options de rendu propres au type : colonnes, attributs, empilé, légende, couleurs. */
   function displayEditor(w, T) {
     const p = w.params;
@@ -1009,6 +1060,7 @@
     if ((T.params || []).includes('legend')) checks.push(check('Légende', 'legend', true));
     if (w.type === 'tree') checks.push(check('Une couleur par case', 'distributed', true));
     if (checks.length) parts.push(h('div', { class: 'btn-row' }, checks));
+    if (w.type === 'map') parts.push(...mapColorsEditor(w));
     if (w.type === 'bookmark') parts.push(muted('Les favoris OpenCTI de votre compte, restreints au type (et aux conditions) de la requête.'));
     return parts;
   }

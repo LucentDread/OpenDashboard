@@ -424,7 +424,29 @@
     return null;
   }
 
-  function worldMap(groups, { w, h }) {
+  /** Couleurs de la palette « thème » lues dans le CSS (elles suivent le mode clair / sombre). */
+  function themeStops() {
+    try {
+      const cs = getComputedStyle(document.documentElement);
+      return SEQ.slice(1).map((v) => cs.getPropertyValue(v).trim()).filter(Boolean);
+    } catch { return null; }
+  }
+
+  /** Légende de la carte : classes (pastille + bornes au survol) ou dégradé continu. */
+  function choroLegend(sc) {
+    if (sc.continuous) {
+      return el('div', { class: 'seq-lg' }, el('span', {}, fmt(sc.min)),
+        el('i', { class: 'grad', style: `background:linear-gradient(90deg, ${sc.gradient.join(', ')})` }), el('span', {}, fmt(sc.max)));
+    }
+    // Une pastille par classe, avec ses bornes (et le nombre de pays au survol)
+    return el('div', { class: 'seq-lg cls' }, sc.classes.map((c) => {
+      const item = el('span', { class: 'cl' }, el('i', { style: `background:${c.color}` }), OD.choro.classLabel(c, fmt));
+      bindTip(item, () => `<b>${esc(OD.choro.classLabel(c, fmt))}</b><br>${c.count} pays`);
+      return item;
+    }));
+  }
+
+  function worldMap(groups, { w, h }, { colors = null } = {}) {
     const W = OD.world;
     if (!W) return empty('Fond de carte absent (vendor/world-110m.js).');
     const values = new Map();
@@ -433,8 +455,7 @@
       const i = matchCountry(g.entity, g.key);
       if (i === null) unmatched.push(g.key); else values.set(i, (values.get(i) || 0) + g.count);
     });
-    const max = Math.max(1, ...values.values());
-    const stepOf = (v) => SEQ[Math.min(SEQ.length - 1, 1 + Math.floor((v / max) * (SEQ.length - 1.01)))];
+    const sc = OD.choro.scale([...values.values()].filter((v) => v > 0), colors || {}, { themeStops: themeStops() });
     const s = svg(W.width, W.height, 'Carte du monde');
     s.setAttribute('width', '100%');
     s.setAttribute('height', '100%');
@@ -443,7 +464,7 @@
     if (W.sphere) s.add('path', { d: W.sphere, class: 'sphere' }, undefined, g);
     W.countries.forEach((c, i) => {
       const v = values.get(i);
-      const p = s.add('path', { d: c.d, class: v ? 'ctry on' : 'ctry', style: v ? `fill:var(${stepOf(v)})` : null }, undefined, g);
+      const p = s.add('path', { d: c.d, class: v ? 'ctry on' : 'ctry', style: v ? `fill:${sc.color(v)}` : null }, undefined, g);
       bindTip(p, () => `<b>${esc(c.fr)}</b>${v ? ` : ${fmt(v)}` : ''}`);
     });
     // zoom / déplacement : molette, glisser, pincer, boutons
@@ -483,11 +504,10 @@
       btn('+', 'Zoomer', () => zoomAt(1.5, W.width / 2, W.height / 2)),
       btn('−', 'Dézoomer', () => zoomAt(1 / 1.5, W.width / 2, W.height / 2)),
       btn('⟲', 'Vue initiale', () => { k = 1; tx = 0; ty = 0; apply(); }));
-    const scale = el('div', { class: 'seq-lg' }, el('span', {}, '1'), SEQ.slice(1).map((v) => el('i', { style: `background:var(${v})` })), el('span', {}, fmt(max)));
-    const foot = el('div', { class: 'map-foot' }, scale,
+    const foot = el('div', { class: 'map-foot' }, values.size ? choroLegend(sc) : el('span'),
       unmatched.length ? el('span', { class: 'muted', title: unmatched.join(', ') }, `${unmatched.length} hors carte`) : null);
     return el('div', { class: 'map', style: `height:${h}px` }, el('div', { class: 'map-svg', style: `height:${Math.max(80, h - 30)}px` }, s, ctl), foot);
   }
 
-  OD.charts = { donut, polar, radar, hbars, distList, treemap, wordcloud, columns, lines, heatmap, worldMap, matchCountry, bindTip, hideTip, legend, periodLabel, fold, color, empty, el };
+  OD.charts = { donut, polar, radar, hbars, distList, treemap, wordcloud, columns, lines, heatmap, worldMap, matchCountry, choroLegend, bindTip, hideTip, legend, periodLabel, fold, color, empty, el };
 })(typeof window !== 'undefined' ? window : globalThis);

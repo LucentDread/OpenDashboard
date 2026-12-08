@@ -14,6 +14,7 @@ require('../vendor/world-110m.js');
 require('../js/time.js');
 require('../js/widgets.js');
 require('../js/table.js');
+require('../js/choro.js');
 const OD = globalThis.OD;
 
 async function main() {
@@ -431,6 +432,37 @@ async function main() {
     // fiche entité : contenu principal lu
     const d = await engine.entityDetail(r1.items[0].id);
     assert.ok(/double extorsion/.test(d.entity.content));
+  });
+
+  await check('carte : palettes et répartitions des couleurs', async () => {
+    const C = globalThis.OD.choro;
+    const vals = [1, 2, 2, 3, 4, 5, 8, 13, 21, 34, 55, 89];
+    // intervalles égaux : 4 classes de même largeur, la dernière = max
+    assert.deepEqual(C.breaksOf(vals, { method: 'equal', classes: 4 }), [23, 45, 67, 89]);
+    // quantiles : autant de valeurs par classe
+    const q = C.scale(vals, { method: 'quantile', classes: 4 });
+    assert.deepEqual(q.classes.map((c) => c.count), [3, 3, 3, 3]);
+    // déciles bornés au nombre de valeurs distinctes
+    assert.ok(C.breaksOf([1, 1, 2], { method: 'quantile', classes: 10 }).length <= 2);
+    // Jenks : sépare les deux groupes
+    assert.deepEqual(C.breaksOf([1, 2, 3, 50, 52, 55], { method: 'jenks', classes: 2 }), [3, 55]);
+    // logarithmique : 1 → 1000 en 3 classes = 10, 100, 1000
+    assert.deepEqual(C.breaksOf([1, 1000], { method: 'log', classes: 3 }).map(Math.round), [10, 100, 1000]);
+    // seuils personnalisés : ceux ≥ max sont ignorés, le max ferme la dernière classe
+    assert.deepEqual(C.breaksOf(vals, { method: 'manual', breaks: [5, 20, 200] }), [5, 20, 89]);
+    assert.equal(C.classLabel({ from: 5, to: 20 }), '6 – 20');
+    assert.equal(C.classLabel({ from: 1, to: 5, first: true }), '1 – 5');
+    // palettes : inversion, personnalisée, continu
+    const s = C.scale([0, 10], { palette: 'viridis', method: 'continuous' });
+    assert.equal(s.color(0), '#440154'); assert.equal(s.color(10), '#fde725');
+    const r = C.scale([0, 10], { palette: 'viridis', method: 'continuous', reverse: true });
+    assert.equal(r.color(0), '#fde725');
+    const c = C.scale([0, 10], { palette: 'custom', custom: ['#000000', '#ffffff'], method: 'continuous' });
+    assert.equal(c.color(5), '#808080');
+    // classes : la plus forte prend la couleur la plus foncée de la palette
+    const b = C.scale(vals, { palette: 'reds', method: 'equal', classes: 3 });
+    assert.equal(b.color(89), '#67000d');
+    assert.equal(new Set(vals.map(b.color)).size, 3);
   });
 
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

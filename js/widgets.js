@@ -399,7 +399,7 @@
       case 'tree': return ch.treemap(data.groups, size, { distributed: p.distributed !== false });
       case 'wordcloud': return ch.wordcloud(data.groups, size);
       case 'distribution-list': return ch.distList(data.groups, size, pick);
-      case 'map': return ch.worldMap(data.groups, size);
+      case 'map': return ch.worldMap(data.groups, size, { colors: p.mapColors });
       default: return ch.empty(`Type inconnu : ${w.type}`);
     }
   }

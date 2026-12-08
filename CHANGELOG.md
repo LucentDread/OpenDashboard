@@ -19,6 +19,11 @@
 - Nouveau filtre **Type d’entité** (plusieurs types, avec le nombre de résultats de chacun) à la place des bulles de types.
 - Nouveaux filtres **Lié à une entité** (secteur, pays, mode opératoire…) et **Contenu dans un rapport**, avec « exclure ».
 
+### Couleurs de la carte
+- **Palettes** : bleus du thème (par défaut), 15 palettes séquentielles et divergentes (ColorBrewer, viridis, magma, cividis…), ou personnalisée (2 ou 3 couleurs) ; **inverser**.
+- **Répartition des valeurs** : intervalles égaux, quantiles (quartiles, quintiles, déciles…), seuils naturels de Jenks, logarithmique, dégradé continu, seuils personnalisés.
+- Légende avec les bornes de chaque classe. Nouveau module `js/choro.js`.
+
 ### Confort
 - Champs à choix multiples : en quittant le champ (clic ailleurs, Tab), le texte de recherche s’efface et seules les bulles restent.
 - Puces de marquage TLP : texte centré verticalement.

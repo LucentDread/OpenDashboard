@@ -341,6 +341,15 @@ tr.link, li.link, .link { cursor: pointer; }
 .tm-t.dk, .tm-v.dk { fill: #0b0b0b; }
 .seq-lg { display: flex; align-items: center; gap: 2px; font: 500 11px var(--f-mono); color: var(--ink-3); }
 .seq-lg i { width: 18px; height: 8px; display: inline-block; }
+.seq-lg i.grad { width: 120px; }
+.seq-lg.cls { flex-wrap: wrap; gap: 2px 8px; }
+.seq-lg .cl { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.seq-lg .cl i { width: 12px; height: 10px; border-radius: 2px; }
+.pal-prev { display: flex; height: 14px; border-radius: 3px; overflow: hidden; border: 1px solid var(--line-2); min-width: 120px; flex: 1 1 140px; }
+.pal-prev i { flex: 1; }
+.pal-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.pal-row select { flex: 1 1 220px; width: auto; }
+.pal-row input[type=color] { width: 44px; height: 32px; padding: 2px; }
 .seq-lg span { padding: 0 4px; }
 .hb { display: grid; gap: 6px; align-content: start; }
 .hb-row { display: grid; grid-template-columns: minmax(70px, 32%) minmax(0, 1fr); gap: 8px; align-items: center; font-size: 13px; }
@@ -792,6 +801,7 @@ dialog textarea { min-height: 260px; }
 <script src="js/phrase.js"></script>
 <script src="vendor/world-110m.js"></script>
 <script src="js/table.js"></script>
+<script src="js/choro.js"></script>
 <script src="js/charts.js"></script>
 <script src="js/time.js"></script>
 <script src="js/widgets.js"></script>
