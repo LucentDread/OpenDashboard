@@ -700,25 +700,27 @@
   }
 
   // Clé de période pour une date ISO. unit : day | week | month | quarter | year.
+  // En heure locale, comme les dates affichées et les bornes de la temporalité
+  // (« du 1er janvier » = minuit local) : sinon une date du 1er janvier à 00:30
+  // à Paris tomberait en décembre.
+  const pad = (n) => String(n).padStart(2, '0');
+  const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   function periodKey(iso, unit) {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return null;
-    const y = d.getUTCFullYear(), m = d.getUTCMonth();
+    const y = d.getFullYear(), m = d.getMonth();
     if (unit === 'year') return `${y}`;
     if (unit === 'quarter') return `${y}-T${Math.floor(m / 3) + 1}`;
-    if (unit === 'month') return `${y}-${String(m + 1).padStart(2, '0')}`;
-    if (unit === 'week') { // lundi de la semaine
-      const t = Date.UTC(y, m, d.getUTCDate()) - ((d.getUTCDay() + 6) % 7) * 864e5;
-      return new Date(t).toISOString().slice(0, 10);
-    }
-    return d.toISOString().slice(0, 10);
+    if (unit === 'month') return `${y}-${pad(m + 1)}`;
+    if (unit === 'week') return ymd(new Date(y, m, d.getDate() - ((d.getDay() + 6) % 7))); // lundi de la semaine
+    return ymd(d);
   }
   function nextKey(k, unit) {
     if (unit === 'year') return String(Number(k) + 1);
     if (unit === 'quarter') { let [y, q] = k.split('-T').map(Number); q++; if (q > 4) { q = 1; y++; } return `${y}-T${q}`; }
-    if (unit === 'month') { let [y, m] = k.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${String(m).padStart(2, '0')}`; }
-    const t = Date.parse(`${k}T00:00:00Z`) + (unit === 'week' ? 7 : 1) * 864e5;
-    return new Date(t).toISOString().slice(0, 10);
+    if (unit === 'month') { let [y, m] = k.split('-').map(Number); m++; if (m > 12) { m = 1; y++; } return `${y}-${pad(m)}`; }
+    const [y, m, d] = k.split('-').map(Number);
+    return ymd(new Date(y, m - 1, d + (unit === 'week' ? 7 : 1))); // jours calendaires (changement d'heure compris)
   }
   const dateOf = (n, field) => n[field] || (field === 'published' ? null : n.created_at);
 

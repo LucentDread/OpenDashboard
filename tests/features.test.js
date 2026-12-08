@@ -74,8 +74,9 @@ async function main() {
   });
 
   await check('séries temporelles alignées', async () => {
-    const a = [{ created: '2026-01-15T00:00:00Z' }, { created: '2026-03-02T00:00:00Z' }];
-    const b = [{ created: '2026-02-10T00:00:00Z' }];
+    const local = (y, m, d) => new Date(y, m - 1, d, 12).toISOString(); // midi local : même jour dans tout fuseau
+    const a = [{ created: local(2026, 1, 15) }, { created: local(2026, 3, 2) }];
+    const b = [{ created: local(2026, 2, 10) }];
     const ts = OD.agg.timeSeries([a, b], 'created', 'month');
     assert.deepEqual(ts.keys, ['2026-01', '2026-02', '2026-03']);
     assert.deepEqual(ts.values, [[1, 0, 1], [0, 1, 0]]);
@@ -85,20 +86,40 @@ async function main() {
 
   await check('widgets : temporalité du tableau, propre au widget, ignorée', async () => {
     const all = (await engine.run({ type: 'Report' })).items;
-    const inQ1 = all.filter((n) => n.published >= '2026-01-01' && n.published < '2026-04-01').length;
+    // Les dates saisies sont en heure locale : les attentes aussi (le test passe dans tout fuseau)
+    const at = (y, m, d) => new Date(y, m - 1, d).getTime();
+    const pub = (n) => Date.parse(n.published);
+    const inQ1 = all.filter((n) => pub(n) >= at(2026, 1, 1) && pub(n) < at(2026, 4, 1)).length;
     const w = { type: 'number', dataSelection: [{ query: { type: 'Report' } }], params: { dateField: 'published' } };
     const q1 = { field: 'auto', op: 'between', from: { mode: 'abs', date: '2026-01-01' }, to: { mode: 'abs', date: '2026-03-31' } };
     assert.equal((await OD.widgets.compute(w, { engine, time: q1 })).count, inQ1);
     assert.equal((await OD.widgets.compute({ ...w, params: { ...w.params, time: { mode: 'none' } } }, { engine, time: q1 })).count, all.length);
     const own = { mode: 'own', field: 'published', op: 'gt', from: { mode: 'abs', date: '2026-04-01' } };
-    const after = all.filter((n) => n.published >= '2026-04-01').length;
+    const after = all.filter((n) => pub(n) >= at(2026, 4, 1)).length;
     assert.equal((await OD.widgets.compute({ ...w, params: { time: own } }, { engine, time: q1 })).count, after);
     // champ forcé par le tableau : création dans la plateforme
     const created = { field: 'created_at', op: 'lt', to: { mode: 'abs', date: '2025-01-01' } };
-    assert.equal((await OD.widgets.compute(w, { engine, time: created })).count, all.filter((n) => n.created_at < '2025-01-01').length);
+    assert.equal((await OD.widgets.compute(w, { engine, time: created })).count, all.filter((n) => Date.parse(n.created_at) < at(2025, 1, 1)).length);
     // axe temporel étendu à toute la période
     const ts = await OD.widgets.compute({ type: 'vertical-bar', dataSelection: [{ label: 'R', query: { type: 'Report' } }], params: { dateField: 'published', interval: 'month' } }, { engine, time: q1 });
     assert.deepEqual(ts.keys, ['2026-01', '2026-02', '2026-03']);
+  });
+
+  await check('séries temporelles : périodes en heure locale', async () => {
+    const iso = (...a) => new Date(...a).toISOString();
+    // 1er janvier 00:30 et 31 décembre 23:30 locaux : chacun dans son mois, quel que soit le fuseau
+    const ts = OD.agg.timeSeries([[{ published: iso(2026, 0, 1, 0, 30) }, { published: iso(2025, 11, 31, 23, 30) }]], 'published', 'month');
+    assert.deepEqual(ts.keys, ['2025-12', '2026-01']);
+    assert.deepEqual(ts.values[0], [1, 1]);
+    // semaines : lundi local, enchaînement sur un changement d'heure (fin mars)
+    const w = OD.agg.timeSeries([[{ created: iso(2026, 2, 23, 0, 15) }, { created: iso(2026, 3, 5, 23, 45) }]], 'created', 'week');
+    assert.deepEqual(w.keys, ['2026-03-23', '2026-03-30']);
+    const d = OD.agg.timeSeries([[{ created: iso(2026, 2, 28, 12) }, { created: iso(2026, 2, 30, 12) }]], 'created', 'day');
+    assert.deepEqual(d.keys, ['2026-03-28', '2026-03-29', '2026-03-30']);
+    // axe étendu à une période saisie en dates locales
+    const q = { field: 'published', op: 'between', from: { mode: 'abs', date: '2026-01-01' }, to: { mode: 'abs', date: '2026-03-31' } };
+    const r = OD.time.range(q, new Date(2026, 5, 1));
+    assert.deepEqual(OD.agg.timeSeries([[]], 'published', 'month', r).keys, ['2026-01', '2026-02', '2026-03']);
   });
 
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }
