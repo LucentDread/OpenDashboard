@@ -462,6 +462,13 @@
         return { group: fg(mode, filters, groups) };
       }
 
+      // Plusieurs termes, « tous » : un filtre par terme dans un groupe ET (sens garanti quel que
+      // soit l'opérateur, y compris search).
+      if (c.field && c.mode === 'and' && !String(c.op || '').startsWith('not_') && !c.negate && asList(c.value).length > 1) {
+        const { mode, ...one } = c;
+        return this.compileCond({ all: asList(c.value).map((v) => ({ ...one, value: v })) }, ctx, types);
+      }
+
       if (c.field && TEXT_FIELDS.has(c.field) && ['search', 'contains', 'not_contains'].includes(c.op)) {
         const values = asList(c.value).map(searchValue).filter(Boolean);
         const negate = c.op === 'not_contains' || !!c.negate;

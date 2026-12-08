@@ -136,20 +136,21 @@
     if (NUM_OPS[op]) return `dont ${label} est ${agree(NUM_OPS[op], fg)} ${values.map(ctx.t).join(' ou ')}`;
 
     const one = values.length <= 1;
+    const all = c.mode === 'and' ? 'et' : 'ou';
     // Champs longs : recherche plein texte (contains y est traité comme search par le moteur).
     const TEXTUAL = c.field === 'description' || c.field === 'content';
     if (op === 'search' || (TEXTUAL && (op === 'contains' || op === 'not_contains'))) {
       const neg = op === 'not_contains' || !!c.negate;
-      return `dont ${label} ${neg ? 'ne contient pas' : 'contient'} le texte ${neg && !one ? values.map(ctx.t).join(' ni ') : joinValues(values, ctx)}`;
+      return `dont ${label} ${neg ? 'ne contient pas' : 'contient'} le texte ${neg && !one ? values.map(ctx.q).join(' ni ') : joinValues(values, ctx, all)}`;
     }
     switch (op) {
       case 'eq': return `dont ${label} est ${joinValues(values, ctx)}`;
       case 'not_eq': return one ? `dont ${label} n’est pas ${joinValues(values, ctx)}` : `dont ${label} n’est ${neither(values, ctx)}`;
-      case 'contains': return `dont ${label} contient ${joinValues(values, ctx)}`;
+      case 'contains': return `dont ${label} contient ${joinValues(values, ctx, all)}`;
       case 'not_contains': return one ? `dont ${label} ne contient pas ${joinValues(values, ctx)}` : `dont ${label} ne contient ${neither(values, ctx)}`;
-      case 'starts_with': return `dont ${label} commence par ${joinValues(values, ctx)}`;
+      case 'starts_with': return `dont ${label} commence par ${joinValues(values, ctx, all)}`;
       case 'not_starts_with': return `dont ${label} ne commence pas par ${joinValues(values, ctx)}`;
-      case 'ends_with': return `dont ${label} se termine par ${joinValues(values, ctx)}`;
+      case 'ends_with': return `dont ${label} se termine par ${joinValues(values, ctx, all)}`;
       case 'not_ends_with': return `dont ${label} ne se termine pas par ${joinValues(values, ctx)}`;
       default: return `dont ${label} ${op} ${joinValues(values, ctx)}`;
     }

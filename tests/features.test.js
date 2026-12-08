@@ -184,6 +184,25 @@ async function main() {
     assert.ok(OD.table.COLUMN_KEYS.every((k) => OD.table.COLUMNS[k] && OD.LABELS.label(k) !== k), 'chaque colonne a un libellé');
   });
 
+  await check('plusieurs termes : au moins un (ou) / tous (et) / aucun', async () => {
+    const names = async (where) => (await engine.run({ type: 'Report', where })).items.map((n) => n.name).sort();
+    const a = await names({ field: 'name', op: 'contains', value: 'ransomware' });
+    const b = await names({ field: 'name', op: 'contains', value: '2026' });
+    const or = await names({ field: 'name', op: 'contains', value: ['ransomware', '2026'] });
+    const and = await names({ field: 'name', op: 'contains', value: ['ransomware', '2026'], mode: 'and' });
+    const none = await names({ field: 'name', op: 'not_contains', value: ['ransomware', '2026'] });
+    const all = await names(undefined);
+    assert.ok(a.length && b.length, 'jeu de test');
+    assert.deepEqual(or, [...new Set([...a, ...b])].sort());
+    assert.deepEqual(and, a.filter((x) => b.includes(x)));
+    assert.deepEqual(none, all.filter((x) => !a.includes(x) && !b.includes(x)));
+    // « tous » : un filtre par terme dans un groupe ET (aussi pour search)
+    const r = await engine.run({ type: 'Report', where: { field: 'content', op: 'contains', value: ['double extorsion', 'hyperviseurs'], mode: 'and' } });
+    const f = JSON.stringify(r.filters);
+    assert.ok(f.includes('"mode":"and"') && (f.match(/"operator":"search"/g) || []).length === 2, f);
+    assert.deepEqual(r.items.map((n) => n.name), ['Bilan trimestriel ransomware T2 2026']);
+  });
+
   await check('texte dans la description et le contenu principal (opérateur search)', async () => {
     assert.equal(OD.text.searchValue('double extorsion'), '"double extorsion"');
     assert.equal(OD.text.searchValue('loader'), 'loader');

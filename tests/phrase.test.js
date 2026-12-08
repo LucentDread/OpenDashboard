@@ -12,6 +12,11 @@ const ex = Object.fromEntries(OD.examples.map((e) => [e.id, e.query]));
 const cases = [
   ['contenu principal : texte, exclusion', P({ type: 'Report', where: { all: [{ field: 'content', op: 'contains', value: 'double extorsion' }, { field: 'description', op: 'not_contains', value: 'test' }] } }),
     'les rapports dont le contenu principal contient le texte « double extorsion » et dont la description ne contient pas le texte « test »'],
+  ['plusieurs termes : au moins un / tous / aucun', P({ type: 'Report', where: { all: [
+    { field: 'name', op: 'contains', value: ['ransomware', 'loader'] },
+    { field: 'content', op: 'contains', value: ['double extorsion', 'hyperviseurs'], mode: 'and' },
+    { field: 'description', op: 'not_contains', value: ['test', 'brouillon'] }] } }),
+    'les rapports dont le nom contient « ransomware » ou « loader », dont le contenu principal contient le texte « double extorsion » et « hyperviseurs » et dont la description ne contient pas le texte « test » ni « brouillon »'],
   ['statut', P({ type: 'Report', where: { status: ['NEW', 'IN_PROGRESS'] } }),
     'les rapports dont le statut est « NEW » ou « IN_PROGRESS »'],
   ['exemple MOA / QuartzLoader (parenthèses de désambiguïsation)', P(ex['moa-quartzloader']),

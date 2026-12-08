@@ -166,6 +166,16 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 | `contains` | le conteneur contient un résultat d’une sous-requête | `objects` |
 | `all` / `any` | ET / OU, imbriquables | `FilterGroup` |
 
+**Plusieurs termes de recherche.** Pour les recherches textuelles (« contient », « ne contient pas », « commence par », « finit par » sur le nom, un alias, la description, le contenu principal…), la valeur se saisit **un terme par ligne**. Avec plusieurs termes :
+
+- par défaut, **au moins un** des termes (`"value": ["a", "b"]`) ;
+- **tous les termes** (`"mode": "and"`) : un filtre par terme, combinés par ET ;
+- pour « ne contient pas » : **aucun** des termes.
+
+**Copier des valeurs.** Les champs à bulles (noms, libellés, secteurs…) ont un bouton ⧉ qui copie leurs valeurs, une par ligne. Coller plusieurs lignes dans un champ à bulles (ou des valeurs séparées par des tabulations ou des points-virgules, comme depuis un tableur) ajoute une bulle par valeur.
+
+**Dupliquer une condition.** Le bouton ⧉ d’une condition en insère une copie juste en dessous, sous-requêtes comprises.
+
 **Réorganiser les conditions.** Chaque condition se déplace à l’intérieur de son bloc de requête :
 
 - **glisser-déposer** par sa poignée ⠿, entre deux conditions ou sur la barre d’un groupe pour l’y ajouter à la fin ;

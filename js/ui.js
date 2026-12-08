@@ -56,8 +56,17 @@
     clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600);
   }
   async function copy(text) {
-    try { await navigator.clipboard.writeText(text); toast('Copié dans le presse-papiers'); return true; }
-    catch { toast('Copie refusée par le navigateur : sélectionnez le texte manuellement'); return false; }
+    try { await navigator.clipboard.writeText(text); toast('Copié dans le presse-papiers'); return true; } catch { /* repli ci-dessous */ }
+    // navigator.clipboard n'existe qu'en contexte sécurisé (https, localhost) : page en http
+    // ouverte depuis un autre poste → ancienne méthode, toujours prise en charge.
+    const ta = document.createElement('textarea');
+    ta.value = text; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.append(ta); ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch { ok = false; }
+    ta.remove();
+    toast(ok ? 'Copié dans le presse-papiers' : 'Copie refusée par le navigateur : sélectionnez le texte manuellement');
+    return ok;
   }
 
   // ---------------------------------------------------------------------------
@@ -113,6 +122,8 @@
   // Description et contenu principal : recherche plein texte uniquement (voir OD.text dans engine.js).
   const TEXT_OPS = [['contains', 'contient le texte'], ['not_contains', 'ne contient pas le texte'], ['nil', 'est vide'], ['not_nil', 'est renseigné']];
   const isText = (f) => OD.text.TEXT_FIELDS.has(f);
+  // Opérateurs de recherche textuelle : saisie d'un terme par ligne.
+  const TERM_OPS = new Set(['contains', 'not_contains', 'starts_with', 'ends_with', 'not_starts_with', 'not_ends_with', 'search']);
   const DATE_OPS = { gt: 'après le', gte: 'à partir du', lt: 'avant le', lte: 'jusqu’au' };
 
   // Table des relations : copie embarquée (OpenCTI 6.7.7) en attendant celle de l'instance.
@@ -264,7 +275,21 @@
     const input = h('input', { type: 'text', autocomplete: 'off', 'aria-label': placeholder, 'aria-autocomplete': 'list' });
     // Les puces vivent dans leur propre conteneur : le champ n'est jamais retiré du DOM (sinon il perd le focus).
     const chipsEl = h('span', { class: 'picker-chips' });
-    const box = h('div', { class: 'picker-box', onclick: () => input.focus() }, chipsEl, input);
+    const copyBtn = h('button', { type: 'button', class: 'picker-copy', title: 'Copier les valeurs (une par ligne) — collez-les dans un autre champ', 'aria-label': 'Copier les valeurs',
+      onclick: (e) => { e.stopPropagation(); copy(selected.join('\n')); } }, '⧉');
+    const box = h('div', { class: 'picker-box', onclick: () => input.focus() }, chipsEl, input, copyBtn);
+    // Coller plusieurs lignes (ou des valeurs séparées par des tabulations / points-virgules) : une valeur par ligne.
+    input.addEventListener('paste', (e) => {
+      const text = (e.clipboardData || window.clipboardData)?.getData('text') || '';
+      const parts = text.split(/\r?\n|\t|;/).map((x) => x.trim()).filter(Boolean);
+      if (parts.length < 2 || single) return;
+      e.preventDefault();
+      const add = parts.filter((v) => !selected.includes(v));
+      selected = [...selected, ...add];
+      input.value = '';
+      emit();
+      toast(`${add.length} valeur${add.length > 1 ? 's' : ''} ajoutée${add.length > 1 ? 's' : ''}${add.length < parts.length ? ` (${parts.length - add.length} déjà présente${parts.length - add.length > 1 ? 's' : ''})` : ''}`);
+    });
     const list = h('div', { class: 'picker-list', role: 'listbox', hidden: true });
     // Cliquer dans la liste ne doit pas retirer le focus du champ.
     list.addEventListener('mousedown', (e) => e.preventDefault());
@@ -299,6 +324,7 @@
         colors.get(v) ? h('i', { style: `background:${colors.get(v)}` }) : null, missing.has(v) ? '⚠ ' : null, v,
         h('button', { type: 'button', 'aria-label': `Retirer ${v}`, onclick: (e) => { e.stopPropagation(); toggle(v); } }, '✕'))));
       input.placeholder = selected.length ? '' : placeholder;
+      copyBtn.hidden = !selected.length;
     }
     function renderList() {
       const typed = input.value.trim();
@@ -389,18 +415,45 @@
       return picker({ values: c.value, onChange: setValue(c), placeholder: 'type…',
         load: async (q) => TYPES.filter(([v, l]) => !q || `${v} ${l}`.toLowerCase().includes(q.toLowerCase())).map(([v, l]) => ({ value: v, label: v, hint: l })) });
     }
-    if (isText(c.field) || c.op === 'search') {
-      // Texte libre : pas de découpage aux virgules (une phrase peut en contenir).
-      return h('input', {
-        type: 'text', value: asList(c.value).join(' '), 'aria-label': 'Texte recherché',
-        placeholder: 'mot (ou début de mot) ou expression exacte de plusieurs mots',
-        oninput: (e) => { c.value = e.target.value; syncDraft(); },
-      });
-    }
+    if (isText(c.field) || TERM_OPS.has(c.op)) return termsEditor(c);
     return h('input', {
       type: 'text', value: asList(c.value).join(', '), placeholder: 'valeur (plusieurs : séparées par des virgules)', 'aria-label': 'Valeur',
       oninput: (e) => { const l = parseList(e.target.value); c.value = l.length > 1 ? l : (l[0] || ''); syncDraft(); },
     });
+  }
+
+  /**
+   * Recherche textuelle : un terme par ligne (pas de découpage aux virgules, une expression
+   * peut en contenir). Plusieurs termes : « au moins un » (défaut) ou « tous » (c.mode = 'and') ;
+   * pour « ne contient pas » : aucun des termes.
+   */
+  function termsEditor(c) {
+    const lines = () => asList(c.value).map(String);
+    const neg = String(c.op || '').startsWith('not_');
+    const modeBox = h('div', { class: 'terms-mode' });
+    const drawMode = () => {
+      const n = lines().filter((v) => v.trim()).length;
+      modeBox.hidden = n < 2;
+      if (neg) { modeBox.replaceChildren(h('span', { class: 'muted' }, `aucun des ${n} termes`)); return; }
+      const all = c.mode === 'and';
+      modeBox.replaceChildren(h('div', { class: 'seg', role: 'group', 'aria-label': 'Combinaison des termes' },
+        h('button', { type: 'button', 'aria-pressed': String(!all), onclick: () => { delete c.mode; drawMode(); syncDraft(); } }, `au moins un des ${n} termes`),
+        h('button', { type: 'button', 'aria-pressed': String(all), onclick: () => { c.mode = 'and'; drawMode(); syncDraft(); } }, `tous les termes`)));
+    };
+    const ta = h('textarea', {
+      class: 'terms', rows: Math.max(2, Math.min(8, lines().length + 1)), spellcheck: 'false', 'aria-label': 'Termes recherchés, un par ligne',
+      placeholder: isText(c.field) ? 'un terme par ligne : mot (ou début de mot), ou expression exacte' : 'un terme par ligne',
+      oninput: (e) => {
+        const l = e.target.value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+        c.value = l.length > 1 ? l : (l[0] || '');
+        if (l.length < 2) delete c.mode;
+        e.target.rows = Math.max(2, Math.min(8, e.target.value.split('\n').length + 1));
+        drawMode(); syncDraft();
+      },
+    });
+    ta.value = lines().join('\n');
+    drawMode();
+    return h('div', { class: 'terms-ed' }, ta, modeBox);
   }
 
   // Sélecteur de relation : uniquement les relations permises entre les deux types, avec le sens.
@@ -532,7 +585,11 @@
       moveCond(d.list, d.i, list, i + (after ? 1 : 0));
     });
     row.prepend(handle);
-    row.querySelector('.x').before(moveMenu(list, i, qctx, parentList));
+    const dup = h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Dupliquer la condition en dessous', title: 'Dupliquer en dessous',
+      onclick: () => { list.splice(i + 1, 0, clone(list[i])); renderBuilder(); } }, '⧉');
+    const x = row.querySelector('.x');
+    const acts = h('span', { class: 'cond-acts' }, dup, moveMenu(list, i, qctx, parentList));
+    x.before(acts); acts.append(x);
   }
 
   function moveMenu(list, i, qctx, parentList) {
@@ -657,10 +714,10 @@
           sel(FIELDS, c.field, (v) => {
             const wasDate = DATE_KEYS.has(c.field); c.field = v;
             if (wasDate !== DATE_KEYS.has(v) || VOCAB_FIELDS[v]) c.value = '';
-            if (isText(v) && !TEXT_OPS.some(([o]) => o === c.op)) { c.op = 'contains'; c.value = asList(c.value).join(' '); }
+            if (isText(v) && !TEXT_OPS.some(([o]) => o === c.op)) c.op = 'contains';
             renderBuilder();
           }, { 'aria-label': 'Champ' }),
-          sel(isText(c.field) ? TEXT_OPS : OPS, isText(c.field) && c.op === 'search' ? 'contains' : c.op || 'eq', (v) => { c.op = v; renderBuilder(); }, { 'aria-label': 'Opérateur' }),
+          sel(isText(c.field) ? TEXT_OPS : OPS, isText(c.field) && c.op === 'search' ? 'contains' : c.op || 'eq', (v) => { c.op = v; if (!TERM_OPS.has(v)) delete c.mode; renderBuilder(); }, { 'aria-label': 'Opérateur' }),
           removeBtn(list, i)),
         editor);
     }

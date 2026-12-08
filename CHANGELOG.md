@@ -7,6 +7,9 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **Plusieurs termes** pour les recherches textuelles du constructeur (nom, alias, description, contenu principal…) : un terme par ligne, « au moins un » ou « tous les termes » (`"mode": "and"`), « aucun » pour les exclusions.
+- **Copier / coller les valeurs** des champs à bulles : bouton ⧉ (une valeur par ligne) ; coller plusieurs lignes ajoute une bulle par valeur.
+- **Dupliquer une condition** juste en dessous (bouton ⧉).
 - **Déplacer les conditions** du constructeur de requêtes : glisser-déposer par la poignée ⠿ ou menu ⇅ (monter, descendre, vers un groupe, sortir du groupe, nouveau groupe), à l’intérieur d’un même bloc de requête.
 - **Statut du workflow** (rapports, et tout type pour lequel un workflow est configuré dans OpenCTI) :
   - condition « Statut » dans le constructeur de requêtes (`{ "status": ["NEW", "IN_PROGRESS"] }`, exclusion possible). Les noms de modèles sont résolus en identifiants de modèle et envoyés sur `workflow_id` : un même filtre couvre les statuts de tous les types ;
@@ -21,6 +24,8 @@
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
 
 ### Corrections
+- Phrase en français : les termes exclus d’une recherche plein texte (« ne contient pas le texte … ni … ») n’étaient pas entre guillemets.
+- Copier dans le presse-papiers fonctionne aussi sur une page en `http://` ouverte depuis un autre poste (le navigateur y refuse l’API presse-papiers).
 - **Ouvrir dans OpenCTI, actions en masse appliquées à toutes les entités du type** : avec « tout sélectionner », OpenCTI retirait le filtre `ids` de la tâche en masse. Le statut, les libellés ou l’ajout à un groupement visaient alors tous les rapports, ou toutes les entités sur *Données → Entités*. Les liens filtrent désormais sur `internal_id`, une clé conservée dans les tâches.
 - « Description contient … » ne trouvait rien sur une vraie instance : OpenCTI cherche `contains` dans le sous-champ `.keyword`, absent pour la description. Ces conditions passent désormais par l’opérateur plein texte `search`. Le mock reproduit ce comportement d’OpenCTI.
 
