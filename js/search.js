@@ -1,15 +1,17 @@
 /*
- * OpenDashboard — page Recherche : recherche plein texte dans OpenCTI, facettes
- * par type (stixCoreObjectsDistribution), filtres (libellés, marquages, auteurs,
- * date), tri, pagination par curseur, et fiche détaillée de l'entité
- * (relations, conteneurs) avec rebonds vers l'explorateur.
+ * OpenDashboard — page Recherche : recherche plein texte dans OpenCTI, puis filtres
+ * ajoutés un à un depuis un menu cherchable (type d'entité, libellés, marquages,
+ * statuts, auteurs, texte, date, attributs à vocabulaire), tri, pagination par
+ * curseur, et fiche détaillée de l'entité (relations, conteneurs) avec rebonds
+ * vers l'explorateur. Le nombre de résultats par type (stixCoreObjectsDistribution)
+ * alimente le filtre « Type d'entité ».
  */
 (function (root) {
   'use strict';
   const OD = (root.OD = root.OD || {});
   let app, h, $;
   const st = {
-    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, named: {}, since: '', text: '',
+    q: '', types: [], sort: '_score', attrs: {}, modes: {}, named: {}, since: '', text: '', active: [], links: {}, linkNeg: {},
     items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
   };
   const L = (k) => OD.LABELS.label(k);
@@ -55,6 +57,10 @@
     }
     // Attributs à vocabulaire (motivation, types…) : valeurs proposées par l'instance
     Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values, ...m(`attr:${field}`) }); });
+    // Lié à / contenu dans : entités choisies par leur nom
+    const ref = (names, type) => ({ type, where: { field: 'name', op: 'eq', value: names } });
+    if (st.links.related?.length) conds.push({ relatedTo: ref(st.links.related, 'Stix-Core-Object'), direction: 'both', ...(st.linkNeg.related ? { negate: true } : {}) });
+    if (st.links.container?.length) conds.push({ containedIn: ref(st.links.container, 'Container'), ...(st.linkNeg.container ? { negate: true } : {}) });
     // Description et contenu principal : recherche plein texte (contains → search dans le moteur)
     if (st.text) conds.push({ any: [{ field: 'description', op: 'contains', value: st.text }, { field: 'content', op: 'contains', value: st.text }] });
     if (st.since) conds.push({ field: 'created', op: 'gte', value: `${st.since}T00:00:00.000Z` });
@@ -73,7 +79,7 @@
       const f = await filters();
       const [orderBy, orderMode] = st.sort.split(':');
       const [page, facets] = await Promise.all([
-        app.engine.search({ search: st.q, types: st.type ? [st.type] : null, filters: f, orderBy: orderBy === '_score' && !st.q ? 'created_at' : orderBy, orderMode: orderMode || 'desc', first: 25, after: more ? st.cursor : null }),
+        app.engine.search({ search: st.q, types: st.types.length ? st.types : null, filters: f, orderBy: orderBy === '_score' && !st.q ? 'created_at' : orderBy, orderMode: orderMode || 'desc', first: 25, after: more ? st.cursor : null }),
         more ? null : app.engine.searchFacets({ search: st.q, filters: f }).catch(() => null),
       ]);
       if (seq !== st.seq) return;
@@ -82,7 +88,6 @@
       st.total = page.pageInfo.globalCount;
       if (facets) st.facets = facets;
       renderResults();
-      renderFacets();
     } catch (e) {
       if (seq !== st.seq) return;
       $('#s-error').hidden = false;
@@ -91,20 +96,11 @@
     }
   }
 
-  function renderFacets() {
-    const all = st.facets.reduce((s, f) => s + f.count, 0);
-    const chip = (key, label, n) => h('button', { type: 'button', class: 'facet', 'aria-pressed': String(st.type === key),
-      onclick: () => { st.type = key; run(); } }, label, h('b', {}, n.toLocaleString('fr-FR')));
-    $('#s-facets').replaceChildren(
-      chip(null, 'Tout', all),
-      ...st.facets.map((f) => chip(f.key, app.noun(f.key, f.count).replace(/^./, (c) => c.toUpperCase()), f.count)));
-  }
-
   function renderResults() {
     const list = $('#s-results');
     $('#s-count').textContent = st.total ? `${st.total.toLocaleString('fr-FR')} résultat${st.total > 1 ? 's' : ''}` : '';
     if (!st.items.length) {
-      list.replaceChildren(h('div', { class: 'empty' }, st.q ? `Aucun résultat pour « ${st.q} ».` : 'Aucune entité ne correspond aux filtres.'));
+      list.replaceChildren(h('div', { class: 'empty' }, st.q ? `Aucun résultat pour « ${st.q} »${st.active.length ? ' avec ces filtres' : ''}.` : 'Aucune entité ne correspond aux filtres.'));
       return;
     }
     list.replaceChildren(...st.items.map((n) => {
@@ -215,60 +211,163 @@
     setTimeout(() => { if (!arg && !window.matchMedia('(pointer: coarse)').matches) $('#s-q').focus(); }, 0);
   }
 
+  // ---------------------------------------------------------------------------
+  // Filtres : la page démarre avec la seule recherche textuelle ; chaque filtre
+  // s'ajoute depuis un menu cherchable, puis se retire d'un clic (✕).
+  // ---------------------------------------------------------------------------
+  const fold = (x) => OD.match.fold(String(x || ''));
+  const NAMED_TITLES = { label: 'Libellé', marking: 'Marquage', status: 'Statut', author: 'Auteur' };
+  const typeName = (k) => app.noun(k, 2).replace(/^./, (c) => c.toUpperCase());
+  const typeKeys = new Map(); // libellé affiché → type OpenCTI
+
+  function kinds() {
+    const vocab = OD.LABELS.VOCAB_FIELDS;
+    return [
+      { key: 'type', title: 'Type d’entité', hint: 'rapports, modes opératoires, pays, observables…', group: 'Fréquents' },
+      { key: 'label', title: 'Libellé', hint: 'est, commence par, contient… ou couleur', group: 'Fréquents' },
+      { key: 'marking', title: 'Marquage', hint: 'TLP, PAP… ou type, niveau', group: 'Fréquents' },
+      { key: 'author', title: 'Auteur', hint: 'organisation, personne ou système qui a créé l’entité', group: 'Fréquents' },
+      { key: 'status', title: 'Statut', hint: 'NEW, IN_PROGRESS…', group: 'Fréquents' },
+      { key: 'related', title: 'Lié à une entité', hint: 'secteur, pays, mode opératoire, malware… (par une relation)', group: 'Fréquents' },
+      { key: 'container', title: 'Contenu dans un rapport', hint: 'rapport, groupement… qui cite l’entité', group: 'Fréquents' },
+      { key: 'text', title: 'Texte de la description ou du contenu', hint: 'mot ou expression', group: 'Fréquents' },
+      { key: 'since', title: 'Date de création originale', hint: 'depuis le…', group: 'Fréquents' },
+      ...Object.keys(vocab).map((k) => ({ key: `attr:${k}`, title: L(k), hint: 'vocabulaire OpenCTI', group: 'Autres attributs' }))
+        .sort((a, b) => a.title.localeCompare(b.title, 'fr', { sensitivity: 'base' })),
+    ];
+  }
+
+  /** Valeurs du filtre « Type d'entité » : les types présents dans les résultats (avec leur nombre), sinon tous. */
+  function typeOptions(q) {
+    const list = st.facets.length ? st.facets.map((f) => [f.key, f.count]) : app.TYPES.map(([k]) => [k, null]);
+    return list.map(([k, n]) => { const label = typeName(k); typeKeys.set(label, k); return { value: label, label, hint: n == null ? null : n.toLocaleString('fr-FR') }; })
+      .filter((o) => !q || fold(o.label).includes(fold(q)) || fold(typeKeys.get(o.value)).includes(fold(q)))
+      .sort((a, b) => a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' }));
+  }
+
+  function filterCard(k) {
+    const kind = k.key;
+    const card = h('div', { class: 's-filter', 'data-filter': kind });
+    let hasValue = () => false;
+    let clear = () => {};
+    let neg = null;
+    let body;
+    if (kind === 'type') {
+      body = app.picker({ values: [], placeholder: 'choisir des types…', load: async (q) => typeOptions(q),
+        onChange: (v) => { st.types = v.map((x) => typeKeys.get(x) || x); run(); } });
+      hasValue = () => st.types.length > 0; clear = () => { st.types = []; };
+    } else if (NAMED_TITLES[kind]) {
+      st.named[kind] = { names: [], match: 'eq', props: {} };
+      const nm = st.named[kind];
+      let timer;
+      const changed = () => { clearTimeout(timer); timer = setTimeout(run, 250); };
+      neg = h('label', { class: 'check s-neg' }, h('input', { type: 'checkbox', onchange: (e) => { nm.negate = e.target.checked; run(); } }), 'exclure');
+      body = app.namedEditor(kind, nm, changed, { modeToggle: kind === 'label' || kind === 'marking', negated: () => !!nm.negate });
+      hasValue = () => (nm.names || []).length > 0 || Object.keys(nm.props || {}).length > 0;
+      clear = () => { delete st.named[kind]; };
+    } else if (kind === 'related' || kind === 'container') {
+      // Entités choisies par leur nom (toute entité pour « lié à », conteneurs pour « contenu dans »)
+      const types = kind === 'container' ? ['Container'] : null;
+      st.links[kind] = [];
+      neg = h('label', { class: 'check s-neg' }, h('input', { type: 'checkbox', onchange: (e) => { st.linkNeg[kind] = e.target.checked; if (st.links[kind].length) run(); } }), 'exclure');
+      body = app.picker({ values: [], placeholder: kind === 'container' ? 'chercher un rapport…' : 'chercher un secteur, un pays, un mode opératoire…',
+        load: (q) => app.engine.suggest('entity', { search: q, types }), onChange: (v) => { st.links[kind] = v; run(); } });
+      hasValue = () => st.links[kind]?.length > 0; clear = () => { delete st.links[kind]; delete st.linkNeg[kind]; };
+    } else if (kind === 'text') {
+      let timer;
+      body = h('input', { type: 'text', placeholder: 'mot ou expression', autocomplete: 'off', 'aria-label': k.title, title: 'Un mot (ou son début), ou une expression exacte',
+        oninput: (e) => { clearTimeout(timer); timer = setTimeout(() => { st.text = e.target.value.trim(); run(); }, 400); } });
+      hasValue = () => !!st.text; clear = () => { st.text = ''; };
+    } else if (kind === 'since') {
+      body = h('label', { class: 'check' }, 'depuis le', h('input', { type: 'date', 'aria-label': 'Date de création originale depuis le', onchange: (e) => { st.since = e.target.value; run(); } }));
+      hasValue = () => !!st.since; clear = () => { st.since = ''; };
+    } else {
+      const field = kind.slice(5);
+      st.attrs[field] = [];
+      body = app.picker({ values: [], placeholder: `${k.title}…`, preload: true, load: (q) => app.engine.suggest('vocabulary', { search: q, category: OD.LABELS.VOCAB_FIELDS[field] }),
+        onChange: (v) => { st.attrs[field] = v; run(); }, mode: { get: () => !!st.modes[kind], set: (all) => { st.modes[kind] = all; run(); } } });
+      hasValue = () => st.attrs[field]?.length > 0; clear = () => { delete st.attrs[field]; delete st.modes[kind]; };
+    }
+    const remove = () => {
+      const had = hasValue();
+      clear();
+      st.active = st.active.filter((x) => x !== kind);
+      card.remove();
+      syncReset();
+      if (had) run();
+    };
+    card.append(h('div', { class: 's-attr-head' }, k.title, h('span', { class: 'btn-row', style: 'gap:6px' }, neg,
+      h('button', { type: 'button', 'aria-label': `Retirer le filtre ${k.title}`, title: 'Retirer ce filtre', onclick: remove }, '✕'))), body);
+    card._remove = remove;
+    return card;
+  }
+
+  function addFilter(key) {
+    if (st.active.includes(key)) return;
+    const k = kinds().find((x) => x.key === key);
+    if (!k) return;
+    st.active.push(key);
+    const card = filterCard(k);
+    $('#s-filters').append(card);
+    syncReset();
+    // On enchaîne directement sur la saisie de la valeur
+    setTimeout(() => { const el = card.querySelector('.picker input') || card.querySelector('input[type="text"], input[type="date"]'); if (el) el.focus(); }, 0);
+  }
+
+  function syncReset() { $('#s-reset').hidden = !st.active.length; }
+
+  /** Bouton « + Ajouter un filtre » : un menu dont on filtre les entrées en tapant. */
+  function addMenu() {
+    const root = h('div', { class: 's-add' });
+    const input = h('input', { type: 'text', placeholder: 'Chercher un filtre (type, libellé, motivation…)', autocomplete: 'off', 'aria-label': 'Chercher un filtre' });
+    const list = h('div', { class: 's-add-list', role: 'listbox' });
+    const panel = h('div', { class: 's-add-panel', hidden: true }, input, list);
+    const btn = h('button', { type: 'button', class: 'btn small', 'aria-haspopup': 'listbox', onclick: () => (panel.hidden ? open() : close()) }, '+ Ajouter un filtre');
+    let items = [], cur = 0;
+    function draw() {
+      const q = fold(input.value.trim());
+      items = kinds().filter((k) => !st.active.includes(k.key) && (!q || fold(`${k.title} ${k.hint}`).includes(q)));
+      cur = Math.min(cur, Math.max(0, items.length - 1));
+      const out = [];
+      let g = null;
+      items.forEach((k, i) => {
+        if (k.group !== g) { g = k.group; out.push(h('div', { class: 's-add-g' }, g)); }
+        out.push(h('button', { type: 'button', role: 'option', class: i === cur ? 'on' : '', onclick: () => pick(k.key) }, h('span', {}, k.title), h('small', {}, k.hint)));
+      });
+      list.replaceChildren(...(out.length ? out : [h('div', { class: 'muted', style: 'padding:6px 8px' }, 'Aucun filtre correspondant.')]));
+    }
+    function open() { panel.hidden = false; input.value = ''; cur = 0; draw(); input.focus(); }
+    function close() { panel.hidden = true; }
+    function pick(key) { close(); addFilter(key); }
+    list.addEventListener('mousedown', (e) => e.preventDefault());
+    input.addEventListener('input', () => { cur = 0; draw(); });
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); cur = (cur + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % Math.max(1, items.length); draw(); list.querySelector('.on')?.scrollIntoView({ block: 'nearest' }); }
+      else if (e.key === 'Enter') { e.preventDefault(); if (items[cur]) pick(items[cur].key); }
+      else if (e.key === 'Escape') { e.preventDefault(); close(); btn.focus(); }
+    });
+    document.addEventListener('click', (e) => { if (!root.contains(e.target)) close(); });
+    root.append(btn, panel);
+    return root;
+  }
+
   function init(a) {
     app = a; ({ h, $ } = a);
     $('#s-sort').replaceChildren(...SORTS.map(([v, l]) => h('option', { value: v }, l)));
     let timer;
-    $('#s-q').addEventListener('input', (e) => { st.q = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(() => { st.type = null; run(); }, 350); });
-    $('#s-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); st.q = $('#s-q').value.trim(); st.type = null; run(); });
+    $('#s-q').addEventListener('input', (e) => { st.q = e.target.value.trim(); clearTimeout(timer); timer = setTimeout(run, 350); });
+    $('#s-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); st.q = $('#s-q').value.trim(); run(); });
     $('#s-sort').addEventListener('change', (e) => { st.sort = e.target.value; run(); });
-    $('#s-since').addEventListener('change', (e) => { st.since = e.target.value; run(); });
-    let textTimer;
-    $('#s-text').addEventListener('input', (e) => { clearTimeout(textTimer); textTimer = setTimeout(() => { st.text = e.target.value.trim(); run(); }, 400); });
-    // Bascule OU / ET (libellés, marquages, attributs à plusieurs valeurs)
-    const modeFor = (k) => ({ get: () => !!st.modes[k], set: (all) => { st.modes[k] = all; run(); } });
-    const TITLES = { label: 'Libellés', marking: 'Marquages', status: 'Statuts', author: 'Auteurs' };
-    const pk = (kind) => {
-      st.named[kind] = { names: [], match: 'eq', props: {} };
-      const nm = st.named[kind];
-      let timer2;
-      const changed = () => { clearTimeout(timer2); timer2 = setTimeout(run, 250); };
-      return h('div', { class: 's-named' },
-        h('div', { class: 's-attr-head' }, TITLES[kind],
-          h('label', { class: 'check s-neg' }, h('input', { type: 'checkbox', onchange: (e) => { nm.negate = e.target.checked; run(); } }), 'exclure')),
-        app.namedEditor(kind, nm, changed, { modeToggle: kind === 'label' || kind === 'marking', negated: () => !!nm.negate }));
-    };
-    const mountNamed = () => {
-      $('#s-labels').replaceChildren(pk('label'));
-      $('#s-markings').replaceChildren(pk('marking'));
-      $('#s-statuses').replaceChildren(pk('status'));
-      $('#s-authors').replaceChildren(pk('author'));
-    };
-    mountNamed();
-    // Autres attributs : un filtre par champ à vocabulaire, valeurs lues dans OpenCTI (ou le mock)
-    const vocab = OD.LABELS.VOCAB_FIELDS;
-    const attrOptions = () => [['', 'Choisir…'], ...Object.keys(vocab).filter((k) => !(k in st.attrs)).map((k) => [k, L(k)]).sort((a, b) => a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }))];
-    const renderAttrAdd = () => $('#s-attr-add').replaceChildren(...attrOptions().map(([v, l]) => h('option', { value: v }, l)));
-    const addAttr = (field) => {
-      st.attrs[field] = [];
-      const block = h('div', { class: 's-attr' },
-        h('div', { class: 's-attr-head' }, L(field), h('button', { type: 'button', 'aria-label': `Retirer le filtre ${L(field)}`, onclick: () => {
-          const had = st.attrs[field].length; delete st.attrs[field]; block.remove(); renderAttrAdd(); if (had) run();
-        } }, '✕')),
-        app.picker({ values: [], placeholder: `${L(field)}…`, preload: true, load: (q) => app.engine.suggest('vocabulary', { search: q, category: vocab[field] }), onChange: (v) => { st.attrs[field] = v; run(); }, mode: modeFor(`attr:${field}`) }));
-      $('#s-attrs').append(block);
-      renderAttrAdd();
-    };
-    renderAttrAdd();
-    $('#s-attr-add').addEventListener('change', (e) => { if (e.target.value) addAttr(e.target.value); });
+    $('#s-add').replaceWith(Object.assign(addMenu(), { id: 's-add' }));
     $('#s-reset').addEventListener('click', () => {
-      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, named: {}, since: '', text: '' });
-      $('#s-attrs').replaceChildren(); renderAttrAdd();
-      $('#s-q').value = ''; $('#s-since').value = ''; $('#s-text').value = '';
-      mountNamed();
+      Object.assign(st, { q: '', types: [], attrs: {}, modes: {}, named: {}, since: '', text: '', active: [], links: {}, linkNeg: {} });
+      $('#s-filters').replaceChildren();
+      $('#s-q').value = '';
+      syncReset();
       run();
     });
   }
 
-  OD.search = { init, show, openEntity, run };
+  OD.search = { init, show, openEntity, run, addFilter };
+
 })(typeof window !== 'undefined' ? window : globalThis);

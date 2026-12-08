@@ -17,7 +17,7 @@ Version actuelle : **0.2.3** (validée sur une instance OpenCTI 6.7.7, voir [CHA
 | Onglet | Rôle |
 |---|---|
 | **Tableaux de bord** | plusieurs tableaux personnalisables, les 18 types de widgets d’OpenCTI, temporalité globale ou par widget, mise en page libre, import/export JSON |
-| **Recherche** | recherche plein texte avec facettes et filtres, fiche d’une entité (attributs, relations, conteneurs) |
+| **Recherche** | recherche plein texte, filtres ajoutés à la demande (type d’entité, libellé, lié à…), fiche d’une entité (attributs, relations, conteneurs) |
 | **Explorateur** | constructeur de requêtes en profondeur, plan d’exécution, phrase en français, résultats |
 | **Journal** | toutes les requêtes GraphQL envoyées, copiables en JSON ou en `curl` |
 | **Réglages** | mode mock / instance, URL, jeton, stratégie de relation, garde-fous |
@@ -189,7 +189,7 @@ Exemples :
 - `{ "marking": [], "props": { "type": ["TLP"], "level": { "op": "gte", "value": 3 } } }` : TLP:AMBER ou plus ;
 - `{ "author": [], "props": { "type": ["Organization"] } }` : un auteur qui est une organisation.
 
-L’éditeur affiche les objets de l’instance qui correspondent. Les motifs sont comparés dans le navigateur sur la liste des libellés ou marquages de l’instance (5 000 au plus) ; « est » reste filtré par OpenCTI. Pour les auteurs, le motif est envoyé à OpenCTI (filtre sur le nom des identités). La page **Recherche** propose les mêmes choix pour ses filtres Libellés, Marquages, Statuts et Auteurs, avec « exclure ».
+L’éditeur affiche les objets de l’instance qui correspondent. Les motifs sont comparés dans le navigateur sur la liste des libellés ou marquages de l’instance (5 000 au plus) ; « est » reste filtré par OpenCTI. Pour les auteurs, le motif est envoyé à OpenCTI (filtre sur le nom des identités). La page **Recherche** propose les mêmes choix pour ses filtres Libellé, Marquage, Statut et Auteur, avec « exclure ».
 
 **Plusieurs valeurs : OU / ET.** Les champs à bulles des libellés, marquages, alias et attributs à vocabulaire (types de rapport, de malware…) proposent, dès deux valeurs, **au moins une (OU)** ou **toutes (ET)** (`"mode": "and"`). Exemple : `{ "label": ["ransomware", "espionnage"], "mode": "and" }` → les entités qui portent les deux libellés. La page Recherche propose la même bascule. Avec « exclure », aucune des valeurs.
 
@@ -232,10 +232,15 @@ Chaque condition accepte `"negate": true` (exclure). Exemple, la requête de l�
 
 L’onglet **Recherche** sert uniquement à retrouver une entité :
 
-- recherche plein texte (nom, alias, description), comme la barre de recherche d’OpenCTI ;
-- facettes par type, comptées par `stixCoreObjectsDistribution` ;
-- texte dans la description ou le **contenu principal** (onglet Contenu d’OpenCTI, pas les fichiers) ;
-- filtres libellés, marquages, statuts du workflow, auteurs, date de création originale, et tout attribut à vocabulaire (motivation première, types de rapport, type de code malveillant, niveau de ressource…), avec tri et pagination. Les valeurs proposées sont **lues dans l’instance** (ou dans le mock) : marquages TLP et PAP, libellés, valeurs de vocabulaire avec leur nombre d’usages ;
+- au départ, une seule **recherche plein texte** (nom, alias, description), comme la barre de recherche d’OpenCTI, avec tri et pagination ;
+- **+ Ajouter un filtre** ouvre un menu que l’on filtre en tapant (« lib », « pays », « motiv »…) ; chaque filtre ajouté se règle puis se retire d’un clic (✕) :
+  - **type d’entité** : les types présents dans les résultats, avec leur nombre (`stixCoreObjectsDistribution`), plusieurs au choix ;
+  - **libellé, marquage, statut, auteur** : est, commence par, contient, finit par, critères (couleur, type…), exclure ;
+  - **lié à une entité** (secteur, pays, mode opératoire… par une relation) et **contenu dans un rapport**, avec exclure ;
+  - **texte** de la description ou du **contenu principal** (onglet Contenu d’OpenCTI, pas les fichiers) ;
+  - **date de création originale** (depuis le) ;
+  - tout **attribut à vocabulaire** (motivation première, types de rapport, type de code malveillant, niveau de ressource…).
+  Les valeurs proposées sont **lues dans l’instance** (ou dans le mock) : marquages TLP et PAP, libellés, valeurs de vocabulaire ;
 - fiche de l’entité : attributs, relations groupées par type et par sens, conteneurs qui la contiennent ;
 - depuis la fiche, ouverture dans l’explorateur des entités liées ou des rapports qui la contiennent, et lien vers OpenCTI en mode instance.
 

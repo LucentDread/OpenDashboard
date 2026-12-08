@@ -466,8 +466,18 @@ dialog#wedit { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 2
 .s-bar input[type="search"] { flex: 1 1 280px; min-height: 44px; font-size: 16px; padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); min-width: 0; }
 .s-bar select { width: auto; }
 .s-bar .btn { min-height: 44px; }
-.s-filters { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 8px; margin-bottom: 10px; align-items: start; }
-.s-attrs { display: contents; }
+.s-filters { display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); gap: 8px; margin-bottom: 10px; align-items: start; }
+.s-filters:empty { display: none; }
+.s-filter { display: grid; gap: 4px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); min-width: 0; }
+.s-addbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+.s-add { position: relative; }
+.s-add-panel { position: absolute; z-index: 30; top: calc(100% + 4px); left: 0; width: min(340px, calc(100vw - 32px)); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .14); padding: 6px; display: grid; gap: 4px; }
+.s-add-panel input { width: 100%; }
+.s-add-list { max-height: 320px; overflow-y: auto; display: grid; }
+.s-add-g { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--ink-3); padding: 6px 8px 2px; }
+.s-add-list button { all: unset; box-sizing: border-box; display: grid; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13.5px; }
+.s-add-list button small { color: var(--ink-3); font-size: 11.5px; }
+.s-add-list button:hover, .s-add-list button.on { background: var(--accent-soft); }
 .named-ed { display: grid; gap: 6px; min-width: 0; }
 .named-line { display: flex; gap: 6px; align-items: flex-start; min-width: 0; }
 .named-line > select.named-op { flex: 0 0 auto; width: auto; min-width: 128px; max-width: 150px; }
@@ -616,25 +626,15 @@ dialog textarea { min-height: 260px; }
   <!-- Recherche -->
   <section data-view="recherche" hidden>
     <div class="view-head">
-      <div><h2>Recherche</h2><p>Recherche plein texte dans toutes les entités (nom, alias, description), avec filtres et fiche détaillée.</p></div>
+      <div><h2>Recherche</h2><p>Tapez un nom, un alias ou un mot-clé, puis ajoutez des filtres au besoin (type d’entité, libellé, marquage…). Cliquez un résultat pour sa fiche.</p></div>
     </div>
     <form class="s-bar" id="s-form" role="search">
       <input type="search" id="s-q" placeholder="Nom, alias, mot-clé…" aria-label="Rechercher" autocomplete="off">
       <select id="s-sort" aria-label="Tri"></select>
       <button class="btn primary" type="submit">Rechercher</button>
     </form>
-    <div class="s-filters">
-      <div id="s-labels"></div>
-      <div id="s-markings"></div>
-      <div id="s-statuses"></div>
-      <div id="s-authors"></div>
-      <div id="s-attrs" class="s-attrs"></div>
-      <label class="field"><span>Filtrer sur un autre attribut</span><select id="s-attr-add"></select></label>
-      <label class="field"><span>Texte (description, contenu)</span><input type="text" id="s-text" placeholder="mot ou expression" autocomplete="off" title="Cherche dans la description et le contenu principal : un mot (ou son début), ou une expression exacte"></label>
-      <label class="field"><span>Date de création originale depuis le</span><input type="date" id="s-since"></label>
-      <button class="btn ghost" id="s-reset" type="button">Effacer les filtres</button>
-    </div>
-    <div class="s-facets" id="s-facets"></div>
+    <div class="s-filters" id="s-filters"></div>
+    <div class="s-addbar"><div id="s-add"></div><button class="btn small ghost" id="s-reset" type="button" hidden>Effacer les filtres</button></div>
     <div id="s-error" class="err-box" hidden></div>
     <div class="s-layout" id="s-layout">
       <div><p class="muted" id="s-count" style="margin:0 0 6px"></p><div class="s-list" id="s-results"></div></div>
