@@ -176,7 +176,7 @@
     $('#dash-desc').hidden = !current.description;
     const on = current.time.op !== 'all';
     $('#dash-time').classList.toggle('on', on);
-    $('#dash-time-label').textContent = OD.time.describe(current.time, { fieldLabel: 'Date de référence des widgets' });
+    $('#dash-time-label').textContent = OD.time.describe(current.time, { fieldLabel: 'Date de chaque widget' });
     $('#dash-range').textContent = on ? rangeText(OD.time.range(current.time)) : '';
     $('#dash-layout').setAttribute('aria-pressed', String(layoutMode));
     $('#dash-layout').textContent = layoutMode ? 'Terminer la mise en page' : 'Mise en page';
@@ -516,7 +516,7 @@
     dlg.append(h('form', { method: 'dialog' },
       h('h3', {}, 'Temporalité du tableau de bord'),
       h('p', { class: 'muted', style: 'margin:0' }, 'S’applique à tous les widgets, sauf ceux qui ont leur propre temporalité. Les dates relatives sont recalculées à chaque rafraîchissement.'),
-      timeEditor(t, { autoLabel: 'Date de référence de chaque widget' }),
+      timeEditor(t, { autoLabel: 'Date de chaque widget' }),
       h('div', { class: 'btn-row', style: 'justify-content:flex-end' },
         h('button', { class: 'btn ghost', value: 'cancel', type: 'submit' }, 'Annuler'),
         h('button', { class: 'btn primary', value: 'ok', type: 'submit' }, 'Appliquer'))));
@@ -525,19 +525,52 @@
     dlg.showModal();
   }
 
+  // ---------------------------------------------------------------------------
+  // Éditeur de widget : des sections numérotées, chacune une question simple.
+  //   Visualisation → Données → Une valeur par… / Axe du temps → Nombre affiché →
+  //   Valeurs affichées → Affichage → Période → Taille
+  // ---------------------------------------------------------------------------
+  const TYPE_GROUPS = [
+    ['Chiffre', ['number', 'attribute']],
+    ['Listes', ['list', 'timeline', 'bookmark']],
+    ['Répartitions', ['distribution-list', 'donut', 'horizontal-bar', 'radar', 'polar-area', 'tree', 'wordcloud', 'map']],
+    ['Évolution dans le temps', ['vertical-bar', 'line', 'area', 'heatmap']],
+    ['Autre', ['text']],
+  ];
+  const LINK_DIMS = ['related', 'container', 'contained', 'containedRel'];
+  const srcType = (w) => (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
+  const typeLabel = (t) => app.TYPES.find(([v]) => v === t)?.[1] || t;
+  const CONTAINERS = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task'];
+  const fieldWrap = (label, input, hint) => h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('p', { class: 'muted', style: 'margin:0' }, hint) : null);
+
+  /** Section numérotée de l'éditeur. */
+  function section(n, title, ...children) {
+    const kids = children.flat().filter(Boolean);
+    if (!kids.length) return null;
+    return h('section', { class: 'wsec' }, h('h4', {}, h('span', { class: 'wsec-n' }, String(n)), title), ...kids);
+  }
+
   function timeSection(w) {
     const p = w.params;
+    const T = WG().TYPE[w.type];
     const mode = (p.time && p.time.mode) || 'inherit';
     const dash = byId(editor.targetId) || current;
-    const opts = [['inherit', `Celle du tableau (${OD.time.describe(dash.time, { fieldLabel: 'date de référence' })})`], ['own', 'Propre à ce widget'], ['none', 'Aucune : ignorer celle du tableau']];
-    const parts = [h('label', { class: 'field' }, h('span', {}, 'Temporalité'), app.sel(opts, mode, (v) => {
+    const opts = [['inherit', `Celle du tableau (${OD.time.describe(dash.time, { fieldLabel: 'date du widget' })})`], ['own', 'Propre à ce widget'], ['none', 'Aucune : tout l’historique']];
+    const parts = [];
+    // La date du widget (période « auto », tri) ; pour les séries temporelles, c'est la date de l'axe.
+    if (T.cat !== 'timeseries') {
+      const hint = { list: 'Sert à la période et au tri de la liste.', attribute: 'Sert à la période ; l’entité la plus récente est affichée.' }[T.cat] || 'Sert à la période.';
+      parts.push(fieldWrap('Date du widget', app.sel(Object.entries(OD.time.FIELDS), p.dateField || WG().defaultDateField(w.dataSelection[0]?.query), (v) => { p.dateField = v; renderEditor(); }), hint));
+    }
+    parts.push(fieldWrap('Période appliquée', app.sel(opts, mode, (v) => {
       if (v === 'inherit') delete p.time;
       else if (v === 'none') p.time = { mode: 'none' };
       else p.time = { mode: 'own', ...(dash.time.op !== 'all' ? app.clone(dash.time) : { field: 'auto', op: 'last', n: 30, unit: 'days' }) };
       renderEditor();
-    }))];
-    if (mode === 'own') parts.push(timeEditor(p.time, { autoLabel: 'Date de référence du widget' }));
-    return h('div', { class: 'params' }, parts);
+    }, { 'aria-label': 'Période' })));
+    if (mode === 'own') parts.push(timeEditor(p.time, { autoLabel: 'Date du widget' }));
+    if (T.cat === 'number') parts.push(h('p', { class: 'muted', style: 'margin:0' }, 'Si la période a un début (ex. 7 derniers jours), le nombre est comparé à la période précédente de même durée.'));
+    return parts;
   }
 
   // ---------------------------------------------------------------------------
@@ -569,28 +602,40 @@
     const { w } = editor;
     const T = WG().TYPE[w.type];
     const dlg = $('#wedit');
-    const types = h('div', { class: 'wtypes', role: 'radiogroup', 'aria-label': 'Type de widget' }, WG().TYPES.map((t) => h('button', {
+    const btn = (t) => h('button', {
       type: 'button', role: 'radio', 'aria-checked': String(t.key === w.type), title: t.name,
       onclick: () => changeType(t.key),
-    }, h('span', { class: 'ico' }, t.icon), h('span', {}, t.name), t.limit > 1 ? h('small', {}, `${t.limit} séries`) : null)));
+    }, h('span', { class: 'ico' }, t.icon), h('span', {}, t.name), t.limit > 1 ? h('small', {}, `jusqu’à ${t.limit} séries`) : null);
+    const types = h('div', { class: 'wtype-groups', role: 'radiogroup', 'aria-label': 'Type de widget' },
+      TYPE_GROUPS.map(([g, keys]) => h('div', { class: 'wtype-group' }, h('span', { class: 'wtype-g' }, g),
+        h('div', { class: 'wtypes' }, keys.map((k) => btn(WG().TYPE[k]))))));
 
     const title = h('input', { type: 'text', value: w.title, oninput: (e) => { w.title = e.target.value; } });
     const target = editor.isNew && state.items.length > 1 ? app.sel(state.items.map((d) => [d.id, d.title]), editor.targetId, (v) => { editor.targetId = v; }, { 'aria-label': 'Tableau' }) : null;
     const sizeRow = h('div', { class: 'two' },
-      h('label', { class: 'field' }, h('span', {}, 'Largeur (colonnes sur 12)'), app.sel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [String(n), `${n}${n === 12 ? ' (pleine largeur)' : ''}`]), String(w.layout.w), (v) => { w.layout.w = Number(v); })),
-      h('label', { class: 'field' }, h('span', {}, 'Hauteur (lignes de 72 px)'), app.sel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14].map((n) => [String(n), String(n)]), String(w.layout.h), (v) => { w.layout.h = Number(v); })));
+      fieldWrap('Largeur (colonnes sur 12)', app.sel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12].map((n) => [String(n), `${n}${n === 12 ? ' (pleine largeur)' : ''}`]), String(w.layout.w), (v) => { w.layout.w = Number(v); })),
+      fieldWrap('Hauteur (lignes de 72 px)', app.sel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12, 14].map((n) => [String(n), String(n)]), String(w.layout.h), (v) => { w.layout.h = Number(v); })));
 
+    let n = 0;
+    const sec = (titleTxt, ...kids) => { const el = section(n + 1, titleTxt, ...kids); if (el) n += 1; return el; };
+    const dist = T.cat === 'distribution';
+    const counted = ['number', 'distribution', 'timeseries'].includes(T.cat);
+    const body = [
+      sec('Visualisation', types, h('div', { class: 'two' }, fieldWrap('Titre', title), target ? fieldWrap('Tableau de bord', target) : null)),
+      T.limit ? sec(T.limit > 1 ? `Données : quelles entités ? (${w.dataSelection.length}/${T.limit} séries)` : 'Données : quelles entités ?', dataSection(w, T)) : null,
+      T.cat === 'text' ? sec('Contenu', textEditor(w)) : null,
+      dist ? sec(w.type === 'map' ? 'Pays affichés' : 'Une valeur (barre, part…) par', w.type === 'map' ? mapDimEditor(w) : dimEditor(w)) : null,
+      T.cat === 'timeseries' ? sec('Axe du temps', axisEditor(w, T)) : null,
+      counted ? sec(measureTitle(w, T), measureEditor(w)) : null,
+      dist && w.type !== 'map' ? sec('Valeurs affichées', valuesEditor(w)) : null,
+      sec('Affichage', displayEditor(w, T)),
+      T.limit ? sec('Période', timeSection(w)) : null,
+      sec('Taille', sizeRow),
+    ];
     dlg.replaceChildren(h('form', { method: 'dialog', class: 'wedit', onsubmit: (e) => e.preventDefault() },
       h('div', { class: 'wedit-head' }, h('h3', {}, editor.isNew ? 'Nouveau widget' : 'Modifier le widget'),
         h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Fermer', onclick: () => dlg.close() }, '✕')),
-      h('div', { class: 'wedit-body' },
-        h('div', { class: 'field' }, h('span', {}, 'Visualisation'), types),
-        h('div', { class: 'two' }, h('label', { class: 'field' }, h('span', {}, 'Titre'), title),
-          target ? h('label', { class: 'field' }, h('span', {}, 'Tableau de bord'), target) : null),
-        T.limit ? dataSection(w, T) : null,
-        paramsSection(w, T),
-        T.limit ? timeSection(w) : null,
-        sizeRow),
+      h('div', { class: 'wedit-body' }, body),
       h('div', { class: 'btn-row wedit-foot' },
         h('button', { type: 'button', class: 'btn ghost', onclick: () => dlg.close() }, 'Annuler'),
         h('button', { type: 'button', class: 'btn primary', onclick: commitEditor }, editor.isNew ? 'Ajouter au tableau' : 'Enregistrer'))));
@@ -637,7 +682,7 @@
           return null;
         })());
     });
-    const addOpts = [['', 'Ajouter une sélection de données…'], ['explorer', 'Requête actuelle de l’explorateur'],
+    const addOpts = [['', T.limit > 1 ? '+ Ajouter une série…' : '+ Ajouter une requête…'], ['explorer', 'Requête actuelle de l’explorateur'],
       ...OD.examples.map((e) => [`ex:${e.id}`, `Exemple : ${e.title}`]), ['blank', 'Nouvelle requête (ouvrir l’explorateur)']];
     const add = w.dataSelection.length < T.limit ? app.sel(addOpts, '', (v) => {
       if (!v) return;
@@ -650,9 +695,8 @@
       if (v === 'blank') editInExplorer(w.dataSelection.length - 1); else renderEditor();
     }, { 'aria-label': 'Ajouter une sélection' }) : null;
     return h('div', { class: 'field' },
-      h('span', {}, T.limit > 1 ? `Sélections de données (${w.dataSelection.length}/${T.limit}) — une série chacune` : 'Sélection de données'),
-      rows, add,
-      w.type === 'bookmark' ? h('div', { class: 'muted' }, 'Les favoris OpenCTI de votre compte, restreints au type (et aux conditions) de cette requête.') : null);
+      T.limit > 1 ? h('p', { class: 'muted', style: 'margin:0' }, 'Chaque requête forme une série (une couleur).') : null,
+      rows, add);
   }
 
   function editInExplorer(i) {
@@ -682,7 +726,7 @@
     const rels = r.direction === 'out' ? out : r.direction === 'in' ? inn : [...new Set([...out, ...inn])].sort();
     const cur = (r.relationship || [])[0] || '';
     const relOpts = [['', 'toute relation'], ...rels.map((x) => [x, x])];
-    if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (hors schéma)`]);
+    if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (non prévue par le schéma)`]);
     return h('div', { class: 'rel-edit' },
       app.sel([['out', `${app.noun(src, 1)} → entité liée`], ['in', `entité liée → ${app.noun(src, 1)}`], ['both', 'peu importe le sens']], r.direction || 'out', (v) => { r.direction = v; renderEditor(); }, { 'aria-label': 'Sens' }),
       app.sel(relOpts, cur, (v) => { r.relationship = v ? [v] : []; }, { 'aria-label': 'Relation', class: 'rel-select' }),
@@ -717,14 +761,14 @@
     const rels = end === 'to' ? out : end === 'from' ? inn : [...new Set([...out, ...inn])].sort();
     const cur = asList(target.relationship)[0] || '';
     const relOpts = [['', 'toute relation'], ...rels.map((x) => [x, x])];
-    if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (hors schéma)`]);
+    if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (non prévue par le schéma)`]);
     return h('div', { class: 'field' },
       h('div', { class: 'rel-edit' },
         app.sel(relOpts, cur, (v) => { target.relationship = v ? [v] : []; onChange(); }, { 'aria-label': 'Relation citée', class: 'rel-select' }),
-        app.sel([['to', 'entité ciblée (to)'], ['from', 'entité source (from)'], ['both', 'les deux extrémités']], end, (v) => { target.end = v; onChange(); }, { 'aria-label': 'Extrémité de la relation' }),
+        app.sel([['to', 'côté cible (to)'], ['from', 'côté source (from)'], ['both', 'les deux côtés']], end, (v) => { target.end = v; onChange(); }, { 'aria-label': 'Extrémité de la relation' }),
         fixedTarget ? h('span', { class: 'chip' }, 'Pays')
           : app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Container'].includes(t))], target.targetType || '', (v) => { target.targetType = v || undefined; onChange(); }, { 'aria-label': 'Type de l’entité' })),
-      fixedTarget ? null : h('p', { class: 'muted', style: 'margin:0' }, 'Seules les relations citées dans les résultats (relations que contient le rapport, comme après un import STIX) comptent, pas celles du reste de la plateforme.'),
+      fixedTarget ? null : h('p', { class: 'muted', style: 'margin:0' }, 'Seules les relations citées dans les rapports comptent, pas celles du reste de la plateforme.'),
       srcIsContainer ? null : h('div', { class: 'note' }, 'Seuls les conteneurs (rapports, groupements…) citent des relations : choisissez un type de conteneur dans la requête.'));
   }
   function containedRelEditor(w, opts = {}) {
@@ -733,36 +777,86 @@
     return relInContainerFields(p.linked, opts);
   }
 
-  /** « Compter par » : chaque entité liée, ou un attribut de l'entité liée (statut, libellé…). */
-  function countByEditor(w, opts) {
+  const fieldDiv = (label, ...kids) => h('div', { class: 'field' }, h('span', {}, label), ...kids);
+  const muted = (txt) => (txt ? h('p', { class: 'muted', style: 'margin:0' }, txt) : null);
+
+  /** Attributs de répartition : ordre alphabétique, ceux propres aux observables à la fin. */
+  function attrOptions() {
+    const obsAttr = (k) => ['vendor', 'score'].includes(k);
+    return Object.entries(OD.agg.GROUP_BY).map(([k, v]) => [k, v.label])
+      .sort((a, b) => obsAttr(a[0]) - obsAttr(b[0]) || a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }));
+  }
+
+  /** « Une valeur par » : un attribut des résultats, ou une entité liée (puis le lien et ce qui forme la valeur). */
+  function dimEditor(w) {
     const p = w.params;
-    const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
-    const linkedType = p.attribute === 'related' ? p.related?.targetType : p.linked?.targetType;
-    const what = p.attribute === 'container' ? (linkedType ? app.noun(linkedType) : 'conteneurs') : (linkedType ? app.noun(linkedType) : 'entités liées');
-    const attr = p.linkedAttribute || 'entity';
-    const attrLabel = (opts.find(([k]) => k === attr) || [, attr])[1];
+    const src = srcType(w);
     const S = app.noun(src);
-    const a = attrLabel.toLowerCase();
-    const help = p.attribute === 'contained' || p.attribute === 'containedRel'
-      ? (attr === 'entity'
-        ? `Une valeur par entité contenue : nombre de ${S} qui la contiennent.`
-        : `Une valeur par ${a} des entités contenues : nombre de ${S} qui contiennent au moins une entité ayant cette valeur.`)
-      : attr === 'entity'
-        ? (p.attribute === 'container' ? `Une valeur par conteneur : nombre de ${S} qu’il cite.` : `Une valeur par entité liée : nombre de ${S} distincts qui lui sont reliés.`)
-        : `Une valeur par ${a} des ${what} : nombre de ${S} ${p.attribute === 'container' ? `cités dans des ${what}` : `liés à des ${what}`} ayant cette valeur. Une entité ${p.attribute === 'container' ? 'citée dans' : 'liée à'} plusieurs ${what} de valeurs différentes compte pour chacune ; celles sans ${what} n’apparaissent pas.`;
-    return h('div', { class: 'field' },
-      h('span', {}, 'Compter par'),
-      app.sel([['entity', `chaque entité (${what})`], ...opts.map(([k, l]) => [k, `${l} des ${what}`])], attr, (v) => { p.linkedAttribute = v === 'entity' ? undefined : v; renderEditor(); }, { 'aria-label': 'Compter par' }),
-      h('p', { class: 'muted', style: 'margin:0' }, help));
+    const isCont = OD.types.expandTypes(['Container']).includes(src) || src === 'Container';
+    const cur = p.attribute || 'entity_type';
+    const o = ([v, l]) => h('option', { value: v, selected: v === cur ? 'selected' : null }, l);
+    const onlyCont = isCont ? '' : ' (résultats = rapports…)';
+    const parts = [h('select', { 'aria-label': 'Une valeur par', onchange: (e) => { p.attribute = e.target.value; renderEditor(); } },
+      h('optgroup', { label: `Un attribut des ${S}` }, attrOptions().map(o)),
+      h('optgroup', { label: `Une entité liée aux ${S}` }, [
+        ['related', 'entité liée par une relation (pays ciblé, malware utilisé…)'],
+        ['container', 'rapport / conteneur qui les cite'],
+        ['contained', `entité qu’ils contiennent${onlyCont}`],
+        ['containedRel', `entité au bout d’une relation qu’ils citent${onlyCont}`]].map(o)))];
+    if (LINK_DIMS.includes(cur)) {
+      const link = cur === 'related' ? relatedEditor(w)
+        : cur === 'containedRel' ? containedRelEditor(w, { srcIsContainer: isCont })
+          : linkedEditor(w, isCont);
+      parts.push(h('div', { class: 'sub' }, fieldDiv('Lien', link), linkedValueEditor(w)));
+    }
+    return parts;
+  }
+
+  /** Ce qui forme chaque valeur quand on répartit par entité liée : l'entité elle-même ou l'un de ses attributs. */
+  function linkedValueEditor(w) {
+    const p = w.params;
+    const lt = p.attribute === 'related' ? p.related?.targetType : p.linked?.targetType;
+    const one = lt ? app.noun(lt, 1) : p.attribute === 'container' ? 'conteneur' : 'entité liée';
+    const attr = p.linkedAttribute || 'entity';
+    return fieldWrap(`Valeur retenue pour chaque ${one}`, app.sel([['entity', `son nom (une valeur par ${one})`], ...attrOptions().map(([k, l]) => [k, `son attribut « ${l} »`])], attr, (v) => { p.linkedAttribute = v === 'entity' ? undefined : v; renderEditor(); }, { 'aria-label': 'Valeur de l’entité liée' }),
+      attr === 'entity' ? null : 'Un résultat lié à plusieurs valeurs compte dans chacune.');
+  }
+
+  function mapDimEditor(w) {
+    const p = w.params;
+    const isLoc = srcType(w) === 'Country';
+    const mapAttr = ['self', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : 'related';
+    const S = app.noun(srcType(w));
+    const parts = [app.sel([
+      ['related', `pays liés aux ${S} par une relation (dans toute la plateforme)`],
+      ['containedRel', `pays au bout des relations citées dans les ${S}`],
+      ['contained', `pays contenus dans les ${S}`],
+      ['self', 'les résultats eux-mêmes (requête sur des pays)']], mapAttr, (v) => {
+      p.attribute = v;
+      if (v === 'containedRel') p.linked = { relationship: ['targets'], end: 'to', ...(p.linked || {}), targetType: 'Country' };
+      renderEditor();
+    }, { 'aria-label': 'Pays affichés' })];
+    if (mapAttr === 'related') parts.push(h('div', { class: 'sub' }, fieldDiv('Lien', relatedEditor(w, { fixedTarget: 'Country' }))));
+    if (mapAttr === 'containedRel') parts.push(h('div', { class: 'sub' }, fieldDiv('Relation citée', containedRelEditor(w, { fixedTarget: 'Country' }))));
+    parts.push(muted({
+      related: 'D’après toutes les relations de la plateforme, même hors des résultats.',
+      containedRel: 'Ex. : mode opératoire → targets → pays, cité dans les rapports filtrés. Les relations du reste de la plateforme sont ignorées.',
+      contained: 'Les pays que contiennent les rapports filtrés.',
+      self: 'Les pays renvoyés par la requête.',
+    }[mapAttr]));
+    if (isLoc && mapAttr !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « les résultats eux-mêmes ».'));
+    return parts;
+  }
+
+  function axisEditor(w, T) {
+    const p = w.params;
+    return h('div', { class: 'two' },
+      fieldWrap('Date placée sur l’axe', app.sel(Object.entries(OD.time.FIELDS), p.dateField || WG().defaultDateField(w.dataSelection[0]?.query), (v) => { p.dateField = v; renderEditor(); }), 'Sert aussi à la période.'),
+      fieldWrap('Intervalle', app.sel(Object.entries(WG().INTERVALS), p.interval || 'month', (v) => { p.interval = v; })));
   }
 
   /**
-   * « Compter » (Nombre, répartitions, séries temporelles) : les résultats eux-mêmes, ou leurs liens.
-   * Avec les liens, chaque résultat pèse le nombre d'entités distinctes qui lui sont liées
-   * (par une relation, par les conteneurs qui le citent, ou par ce qu'il contient).
-   */
-  /**
-   * « Compter : leurs liens » reprend le lien de la répartition / de la carte quand il y en a un
+   * « Nombre affiché » reprend le lien de la répartition / de la carte quand il y en a un
    * (ex. carte « pays au bout des relations citées » → relations targets citées vers des pays).
    */
   function defaultMeasure(w) {
@@ -775,11 +869,11 @@
     return { kind: 'links', via: 'related', direction: 'out', relationship: [], targetType: '' };
   }
 
-  /** Le widget répartit-il par entité liée (carte, « Répartir par : entité liée… ») ? → dimension, sinon null */
+  /** Le widget répartit-il par entité liée (carte, « Une valeur par : entité liée… ») ? → dimension, sinon null */
   function linkedDim(w) {
     const p = w.params;
     if (w.type === 'map') return ['contained', 'containedRel', 'self'].includes(p.attribute) ? p.attribute : 'related';
-    return ['related', 'container', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : null;
+    return LINK_DIMS.includes(p.attribute) ? p.attribute : null;
   }
   const sameMeasure = (w) => {
     const p = w.params, m = p.measure, d = defaultMeasure(w);
@@ -787,80 +881,78 @@
       && asList(m.relationship).join() === asList(d.relationship).join() && (m.targetType || '') === (d.targetType || '');
   };
 
+  function measureTitle(w, T) {
+    if (T.cat === 'timeseries') return 'Nombre affiché à chaque intervalle';
+    if (T.cat === 'number') return 'Nombre affiché';
+    return w.type === 'map' ? 'Nombre affiché pour chaque pays' : 'Nombre affiché pour chaque valeur';
+  }
+
+  /**
+   * Un seul choix, formulé avec les mots de la requête : le nombre de résultats (par défaut),
+   * le nombre de relations citées (carte / répartition par relation citée), ou le nombre de liens d'un autre type.
+   */
   function measureEditor(w) {
     const p = w.params;
-    const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
+    const src = srcType(w);
     const S = app.noun(src);
+    const S1 = app.noun(src, 1);
     const dim = linkedDim(w);
-    // Répartition par entité liée (dont la carte) : une seule question, « quel nombre pour chaque pays / valeur ? »
-    if (dim) {
-      const map = w.type === 'map';
-      const it = map ? 'ce pays' : 'cette valeur';
-      const rel = asList((dim === 'related' ? p.related : p.linked)?.relationship)[0];
-      const relTxt = rel ? `une relation « ${rel} »` : 'une relation';
-      const itemsLabel = {
-        containedRel: `nombre de ${S} qui citent ${relTxt} vers ${it}`,
-        contained: `nombre de ${S} qui contiennent ${it}`,
-        container: `nombre de ${S} cités dans ${map ? 'ce pays' : 'ce conteneur'}`,
-        related: `nombre de ${S} reliés à ${it}`,
-        self: '1 par pays de la requête',
-      }[dim];
-      const opts = [['items', itemsLabel]];
-      if (dim === 'containedRel') opts.push(['same', `nombre de relations vers ${it} citées dans les ${S} (une relation citée dans 3 ${S} compte 3)`]);
-      opts.push(['advanced', 'autre calcul (avancé)…']);
-      const cur = !p.measure ? 'items' : sameMeasure(w) && dim === 'containedRel' ? 'same' : 'advanced';
-      if (cur !== 'advanced') {
-        return h('label', { class: 'field' }, h('span', {}, map ? 'Nombre affiché pour chaque pays' : 'Nombre affiché pour chaque valeur'),
-          app.sel(opts, cur, (v) => {
-            if (v === 'items') delete p.measure;
-            else if (v === 'same') p.measure = defaultMeasure(w);
-            else p.measure = { kind: 'links', via: dim === 'containedRel' ? 'contained' : 'containedRel', relationship: [], end: 'to', targetType: '' };
-            renderEditor();
-          }, { 'aria-label': 'Nombre affiché' }));
-      }
-    }
-    const kind = p.measure && p.measure.kind === 'links' ? 'links' : 'items';
-    const head = h('label', { class: 'field' }, h('span', {}, dim ? 'Nombre affiché : autre calcul (avancé)' : 'Compter'),
-      app.sel([['items', dim ? 'revenir au calcul simple' : `les résultats (${S})`], ['links', dim ? 'chaque résultat pèse son nombre de liens…' : 'leurs liens (relations, conteneurs, contenu)…']], kind, (v) => {
-        if (v === 'links') p.measure = defaultMeasure(w); else delete p.measure;
-        renderEditor();
-      }, { 'aria-label': 'Compter' }));
-    if (kind !== 'links') return head;
+    const T = WG().TYPE[w.type];
+    const it = w.type === 'map' ? 'ce pays' : 'cette valeur';
+    const rel0 = asList((dim === 'related' ? p.related : p.linked)?.relationship)[0];
+    const relTxt = rel0 ? `une relation « ${rel0} »` : 'une relation';
+    const itemsLabel = dim ? {
+      containedRel: `nombre de ${S} qui citent ${relTxt} vers ${it}`,
+      contained: `nombre de ${S} qui contiennent ${it}`,
+      container: `nombre de ${S} cités dans ce conteneur`,
+      related: `nombre de ${S} reliés à ${it}`,
+      self: '1 pour chaque pays de la requête',
+    }[dim] : T.cat === 'distribution' ? `nombre de ${S} ayant cette valeur` : `nombre de ${S}`;
+    const opts = [['items', itemsLabel]];
+    if (dim === 'containedRel') opts.push(['same', `nombre de relations vers ${it} citées dans les ${S} (une relation citée dans 3 ${S} compte 3)`]);
+    opts.push(['links', dim && dim !== 'self' ? `nombre de liens d’un autre type de ces ${S}…` : `nombre de liens de ces ${S} (relations, contenu…)…`]);
+    const isLinks = p.measure && p.measure.kind === 'links';
+    const cur = !isLinks ? 'items' : dim === 'containedRel' && sameMeasure(w) ? 'same' : 'links';
+    const head = app.sel(opts, cur, (v) => {
+      if (v === 'items') delete p.measure;
+      else if (v === 'same') p.measure = defaultMeasure(w);
+      else if (dim && dim !== 'self') p.measure = { kind: 'links', via: dim === 'containedRel' ? 'contained' : 'containedRel', relationship: [], end: 'to', targetType: '' };
+      else p.measure = defaultMeasure(w);
+      renderEditor();
+    }, { 'aria-label': 'Nombre affiché' });
+    if (cur !== 'links') return [head];
+
     const m = p.measure;
     const via = m.via || 'related';
-    const parts = [app.sel([['related', 'relations'], ['container', 'conteneurs qui les citent'], ['contained', 'entités qu’ils contiennent'], ['containedRel', 'entités au bout des relations qu’ils citent']], via, (v) => { m.via = v; m.targetType = ''; m.relationship = []; renderEditor(); }, { 'aria-label': 'Type de lien' })];
-    const label = (t) => app.TYPES.find(([v]) => v === t)?.[1] || t;
+    const parts = [app.sel([['related', 'ses relations'], ['container', 'les conteneurs qui le citent'], ['contained', 'les entités qu’il contient'], ['containedRel', 'les relations qu’il cite']], via, (v) => { m.via = v; m.targetType = ''; m.relationship = []; renderEditor(); }, { 'aria-label': 'Type de lien' })];
     if (via === 'related') {
       const { out, in: inn } = OD.types.possibleRelations(app.relMap().mapping, src, m.targetType || 'Stix-Core-Object');
       const rels = m.direction === 'in' ? inn : m.direction === 'both' ? [...new Set([...out, ...inn])].sort() : out;
-      const cur = (m.relationship || [])[0] || '';
+      const c = (m.relationship || [])[0] || '';
       const relOpts = [['', 'toute relation'], ...rels.map((x) => [x, x])];
-      if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (hors schéma)`]);
+      if (c && !rels.includes(c)) relOpts.push([c, `${c} (non prévue par le schéma)`]);
       parts.push(
-        app.sel([['out', `${app.noun(src, 1)} → entité liée`], ['in', `entité liée → ${app.noun(src, 1)}`], ['both', 'peu importe le sens']], m.direction || 'out', (v) => { m.direction = v; renderEditor(); }, { 'aria-label': 'Sens' }),
-        app.sel(relOpts, cur, (v) => { m.relationship = v ? [v] : []; renderEditor(); }, { 'aria-label': 'Relation', class: 'rel-select' }),
+        app.sel([['out', `${S1} → entité liée`], ['in', `entité liée → ${S1}`], ['both', 'peu importe le sens']], m.direction || 'out', (v) => { m.direction = v; renderEditor(); }, { 'aria-label': 'Sens' }),
+        app.sel(relOpts, c, (v) => { m.relationship = v ? [v] : []; renderEditor(); }, { 'aria-label': 'Relation', class: 'rel-select' }),
         app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Stix-Core-Object'].includes(t))], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité liée' }));
-    } else if (via === 'containedRel') {
-      parts.push(relInContainerFields(m));
     } else if (via === 'container') {
-      const containers = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task'];
-      parts.push(app.sel([['', 'tout conteneur'], ...containers.map((t) => [t, label(t)])], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de conteneur' }));
-    } else {
+      parts.push(app.sel([['', 'tout conteneur'], ...CONTAINERS.map((t) => [t, typeLabel(t)])], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de conteneur' }));
+    } else if (via === 'contained') {
       parts.push(app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Container'].includes(t))], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité contenue' }));
     }
     const what = m.targetType ? app.noun(m.targetType) : via === 'container' ? 'conteneurs' : 'entités';
-    const rel = (via === 'related' || via === 'containedRel') && (m.relationship || [])[0] ? ` par « ${m.relationship[0]} »` : '';
-    const help = via === 'related'
-      ? `Chaque résultat compte pour le nombre de ${what} distincts qui lui sont liés${rel} (0 s’il n’en a aucun). Ex. : Logiciels (observable) → a → Vulnérabilités = nombre de liens logiciel–vulnérabilité.`
-      : via === 'container' ? `Chaque résultat compte pour le nombre de ${what} qui le citent.`
-        : via === 'containedRel' ? `Chaque résultat (conteneur) compte pour le nombre de relations qu’il cite${rel.replace(' par', ' de type')} vers des ${what}.`
-          : `Chaque résultat (conteneur) compte pour le nombre de ${what} qu’il contient.`;
-    // Même lien que la dimension (ex. carte « pays au bout des relations citées » + Compter ces relations)
-    const same = dim === via && (via !== 'containedRel' || ((m.end || 'to') === (p.linked?.end || 'to') && asList(m.relationship).join() === asList(p.linked?.relationship).join()));
-    const sameNote = !same ? null : h('div', { class: 'note' }, via === 'containedRel'
-      ? 'Même lien que la répartition : chaque valeur compte les relations citées (une relation citée dans trois rapports compte trois fois), au lieu du nombre de rapports. Ex. : deux modes opératoires qui ciblent la France dans un même rapport comptent 2.'
-      : 'Même lien que la répartition : chaque valeur compte les liens eux-mêmes ; c’est en général le même nombre que sans cette option.');
-    return h('div', { class: 'field' }, head, h('div', { class: 'rel-edit' }, parts), h('p', { class: 'muted', style: 'margin:0' }, help), sameNote);
+    const rel = (m.relationship || [])[0] ? ` « ${m.relationship[0]} »` : '';
+    const help = {
+      related: `Chaque ${S1} compte pour ses liens vers des ${what}${rel ? ` (relation${rel})` : ''}, une fois par entité distincte ; 0 s’il n’en a aucun.`,
+      container: `Chaque ${S1} compte pour le nombre de ${what} qui le citent.`,
+      containedRel: null, // déjà expliqué par relInContainerFields
+      contained: `Chaque ${S1} compte pour le nombre de ${what} qu’il contient.`,
+    }[via];
+    const same = dim === via && via !== 'containedRel' && sameMeasure(w);
+    return [head, h('div', { class: 'sub' },
+      fieldDiv(`Liens comptés pour chaque ${S1}`, h('div', { class: 'rel-edit' }, parts[0]), via === 'containedRel' ? relInContainerFields(m) : (parts.length > 1 ? h('div', { class: 'rel-edit' }, parts.slice(1)) : null)),
+      muted(help),
+      same ? h('div', { class: 'note' }, `C’est le lien des valeurs elles-mêmes : le résultat est en général identique à « ${itemsLabel} ».`) : null)];
   }
 
   /**
@@ -869,111 +961,56 @@
    */
   function valuesEditor(w) {
     const p = w.params;
-    const keyAttr = ['related', 'container', 'contained', 'containedRel'].includes(p.attribute) ? (p.linkedAttribute || 'entity') : (p.attribute || 'entity_type');
+    const keyAttr = LINK_DIMS.includes(p.attribute) ? (p.linkedAttribute || 'entity') : (p.attribute || 'entity_type');
     const named = ['label', 'marking', 'status', 'author'].includes(keyAttr) ? keyAttr : null;
     const what = named ? { label: 'libellés', marking: 'marquages', status: 'statuts', author: 'auteurs' }[named] : 'valeurs';
     const vf = p.valueFilter;
     const kind = !vf ? 'all' : vf.negate ? 'except' : 'only';
-    const parts = [h('label', { class: 'field' }, h('span', {}, 'Valeurs affichées'),
-      app.sel([['all', `toutes les ${what}`], ['only', `seulement les ${what} qui…`], ['except', `toutes sauf les ${what} qui…`]], kind, (v) => {
-        if (v === 'all') delete p.valueFilter;
-        else p.valueFilter = { names: vf?.names || [], match: vf?.match || (named ? 'starts_with' : 'contains'), props: vf?.props || {}, negate: v === 'except' };
-        renderEditor();
-      }, { 'aria-label': 'Valeurs affichées' }))];
+    const parts = [app.sel([['all', `toutes les ${what}`], ['only', `seulement les ${what} qui…`], ['except', `toutes sauf les ${what} qui…`]], kind, (v) => {
+      if (v === 'all') delete p.valueFilter;
+      else p.valueFilter = { names: vf?.names || [], match: vf?.match || (named ? 'starts_with' : 'contains'), props: vf?.props || {}, negate: v === 'except' };
+      renderEditor();
+    }, { 'aria-label': 'Valeurs affichées' })];
     if (vf) {
-      parts.push(app.namedEditor(named || 'value', vf, () => {}, { withProps: !!named, freeText: true }));
-      parts.push(h('p', { class: 'muted', style: 'margin:0' }, named
-        ? `Exemples : libellés qui commencent par « apt: » ; libellés de couleur rouge ; marquages de type PAP. Le nom se compare sans tenir compte de la casse ni des accents.`
-        : 'Le nom de chaque valeur (barre, part…) se compare sans tenir compte de la casse ni des accents.'));
+      parts.push(h('div', { class: 'sub' }, app.namedEditor(named || 'value', vf, () => {}, { withProps: !!named, freeText: true }),
+        muted(named ? 'Ex. : libellés qui commencent par « apt: », libellés rouges, marquages PAP. Casse et accents ignorés.' : 'Casse et accents ignorés.')));
     }
     const num = h('input', { type: 'number', min: 1, step: 1, value: p.maxValues || '', placeholder: 'toutes', 'aria-label': 'Nombre maximal de valeurs', style: 'width:90px',
       oninput: (e) => { const v = parseInt(e.target.value, 10); if (v > 0) p.maxValues = v; else delete p.maxValues; } });
     parts.push(h('div', { class: 'btn-row' },
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!p.hideNone, onchange: (e) => { if (e.target.checked) p.hideNone = true; else delete p.hideNone; } }), 'Masquer « (aucun) »'),
-      h('label', { class: 'check' }, 'Au plus', num, 'valeurs'),
-      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!p.others, onchange: (e) => { if (e.target.checked) p.others = true; else delete p.others; } }), 'Regrouper le reste dans « Autres »')));
-    return h('div', { class: 'field' }, parts);
+      h('label', { class: 'check' }, 'Les', num, 'plus grandes'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!p.others, onchange: (e) => { if (e.target.checked) p.others = true; else delete p.others; } }), 'le reste dans « Autres »'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!p.hideNone, onchange: (e) => { if (e.target.checked) p.hideNone = true; else delete p.hideNone; } }), 'masquer « (aucun) »')));
+    return parts;
   }
 
-  function paramsSection(w, T) {
+  function textEditor(w) {
     const p = w.params;
-    const fieldWrap = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
+    const ta = h('textarea', { rows: 8, class: 'code', 'aria-label': 'Texte Markdown', oninput: (e) => { p.text = e.target.value; prev.innerHTML = WG().markdown(p.text); } });
+    ta.value = p.text || '';
+    const prev = h('div', { class: 'md md-prev' });
+    prev.innerHTML = WG().markdown(p.text);
+    return [fieldWrap('Texte (Markdown : # titre, **gras**, *italique*, - liste, [lien](https://…))', ta), fieldDiv('Aperçu', prev)];
+  }
+
+  /** Options de rendu propres au type : colonnes, attributs, empilé, légende, couleurs. */
+  function displayEditor(w, T) {
+    const p = w.params;
     const check = (label, key, def = false) => h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: p[key] ?? def, onchange: (e) => { p[key] = e.target.checked; } }), label);
-    const dateSel = () => fieldWrap(T.cat === 'timeseries' ? 'Date de l’axe (et de référence)' : 'Date de référence (tri, temporalité « auto »)', app.sel(Object.entries(OD.time.FIELDS), p.dateField || WG().defaultDateField(w.dataSelection[0]?.query), (v) => { p.dateField = v; }));
     const parts = [];
-    if (T.cat === 'text') {
-      const ta = h('textarea', { rows: 8, class: 'code', 'aria-label': 'Texte Markdown', oninput: (e) => { p.text = e.target.value; prev.innerHTML = WG().markdown(p.text); } });
-      ta.value = p.text || '';
-      const prev = h('div', { class: 'md md-prev' });
-      prev.innerHTML = WG().markdown(p.text);
-      parts.push(fieldWrap('Texte (Markdown : # titre, **gras**, *italique*, - liste, [lien](https://…))', ta), h('div', { class: 'field' }, h('span', {}, 'Aperçu'), prev));
-    }
-    if (T.cat === 'distribution') {
-      // Ordre alphabétique, attributs propres aux observables à la fin
-      const obsAttr = (k) => ['vendor', 'score'].includes(k);
-      const opts = Object.entries(OD.agg.GROUP_BY).map(([k, v]) => [k, v.label])
-        .sort((a, b) => obsAttr(a[0]) - obsAttr(b[0]) || a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }));
-      if (w.type === 'map') {
-        const isLoc = (w.dataSelection[0]?.query.type || '') === 'Country';
-        const mapAttr = ['self', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : 'related';
-        parts.push(fieldWrap('Pays affichés : leur lien avec les résultats', app.sel([
-          ['related', 'Pays liés aux résultats par une relation (dans toute la plateforme)'],
-          ['containedRel', 'Pays au bout des relations citées dans les résultats (rapports…)'],
-          ['contained', 'Pays contenus dans les résultats (rapports…)'],
-          ['self', 'Les résultats eux-mêmes (requête sur des pays)']], mapAttr, (v) => {
-          p.attribute = v;
-          if (v === 'containedRel') { p.linked = { relationship: ['targets'], end: 'to', ...(p.linked || {}), targetType: 'Country' }; }
-          renderEditor();
-        })));
-        if (mapAttr === 'related') parts.push(relatedEditor(w, { fixedTarget: 'Country' }));
-        if (mapAttr === 'containedRel') parts.push(containedRelEditor(w, { fixedTarget: 'Country' }));
-        // Quels pays (le nombre se choisit plus bas, dans « Nombre affiché pour chaque pays »)
-        const help = {
-          related: 'Les pays reliés aux résultats par une relation, d’après toutes les relations de la plateforme.',
-          containedRel: 'Les pays au bout d’une relation (ex. mode opératoire → targets → pays) que citent les rapports filtrés. Les relations du reste de la plateforme sont ignorées.',
-          contained: 'Les pays que contiennent les rapports filtrés.',
-          self: 'Les pays renvoyés par la requête elle-même.',
-        }[mapAttr];
-        parts.push(h('p', { class: 'muted', style: 'margin:0' }, help));
-        if (isLoc && mapAttr !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « Les résultats eux-mêmes ».'));
-        parts.push(h('p', { class: 'muted' }, 'Fond de carte vectoriel embarqué (Natural Earth 1:110m) : aucune tuile ni accès réseau. Les pays sont reconnus par leurs codes ISO (x_opencti_aliases) ou leur nom.'));
-      } else {
-        const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
-        const srcIsContainer = OD.types.expandTypes(['Container']).includes(src) || src === 'Container';
-        const cur = p.attribute || 'entity_type';
-        const o = ([v, l]) => h('option', { value: v, selected: v === cur ? 'selected' : null }, l);
-        parts.push(fieldWrap('Répartir par', h('select', { onchange: (e) => { p.attribute = e.target.value; renderEditor(); } },
-          h('optgroup', { label: 'Attribut des résultats' }, opts.map(o)),
-          h('optgroup', { label: 'Entité liée aux résultats' }, [
-            ['related', 'Entité liée par une relation…'],
-            ['container', 'Conteneur qui les cite (rapport, groupement…)…'],
-            ['contained', `Entité contenue${srcIsContainer ? '' : ' (résultats = conteneurs)'}…`],
-            ['containedRel', `Entité au bout d’une relation citée${srcIsContainer ? '' : ' (résultats = conteneurs)'}…`]].map(o)))));
-        if (p.attribute === 'related') parts.push(relatedEditor(w));
-        if (p.attribute === 'container' || p.attribute === 'contained') parts.push(linkedEditor(w, srcIsContainer));
-        if (p.attribute === 'containedRel') parts.push(containedRelEditor(w, { srcIsContainer }));
-        if (['related', 'container', 'contained', 'containedRel'].includes(p.attribute)) parts.push(countByEditor(w, opts));
-        parts.push(valuesEditor(w));
-      }
-      if (w.type === 'tree') parts.push(check('Une couleur par case (distributed)', 'distributed', true));
-    }
-    if (T.cat === 'timeseries') {
-      parts.push(h('div', { class: 'two' }, dateSel(), fieldWrap('Intervalle', app.sel(Object.entries(WG().INTERVALS), p.interval || 'month', (v) => { p.interval = v; }))));
-      const checks = [];
-      if ((T.params || []).includes('stacked')) checks.push(check('Empilé', 'stacked'));
-      if ((T.params || []).includes('legend')) checks.push(check('Légende', 'legend', true));
-      if (checks.length) parts.push(h('div', { class: 'btn-row' }, checks));
-    }
-    if (['number', 'list'].includes(T.cat) || w.type === 'attribute') parts.push(dateSel());
+    if (w.type === 'list') parts.push(columnsEditor(w));
     if (w.type === 'attribute') {
-      parts.push(h('div', { class: 'field' }, h('span', {}, 'Attributs affichés (première entité de la requête)'),
+      parts.push(fieldDiv('Attributs affichés (première entité de la requête)',
         h('div', { class: 'checks' }, Object.entries(WG().ATTRIBUTES).map(([k, l]) => h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: (p.attributes || []).includes(k), onchange: (e) => { p.attributes = e.target.checked ? [...(p.attributes || []), k] : (p.attributes || []).filter((x) => x !== k); } }), l)))));
     }
-    if (w.type === 'list') parts.push(columnsEditor(w));
-    if (['number', 'distribution', 'timeseries'].includes(T.cat)) parts.push(measureEditor(w));
-    if (T.cat === 'number') parts.push(h('p', { class: 'muted' }, 'Avec une temporalité qui a un début (ex. 7 derniers jours), le nombre est comparé à la période précédente de même durée.'));
-    return parts.length ? h('div', { class: 'params' }, parts) : null;
+    const checks = [];
+    if ((T.params || []).includes('stacked')) checks.push(check('Séries empilées', 'stacked'));
+    if ((T.params || []).includes('legend')) checks.push(check('Légende', 'legend', true));
+    if (w.type === 'tree') checks.push(check('Une couleur par case', 'distributed', true));
+    if (checks.length) parts.push(h('div', { class: 'btn-row' }, checks));
+    if (w.type === 'bookmark') parts.push(muted('Les favoris OpenCTI de votre compte, restreints au type (et aux conditions) de la requête.'));
+    return parts;
   }
 
   // Colonnes du widget Liste : ordre et choix. Sans choix explicite, colonnes par défaut
@@ -996,7 +1033,7 @@
       chips,
       h('div', { class: 'btn-row' }, add,
         p.columns && p.columns.length ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => set(undefined) }, 'Colonnes par défaut') : null),
-      h('p', { class: 'muted', style: 'margin:0' }, 'Toutes les entités de la requête sont listées (jusqu’au garde-fou des Réglages), au fil du défilement. Cliquez sur un en-tête pour trier, cochez des lignes pour les ouvrir ensemble dans OpenCTI.'));
+      h('p', { class: 'muted', style: 'margin:0' }, 'Toutes les entités sont listées au fil du défilement. Cliquez un en-tête pour trier, cochez des lignes pour les ouvrir dans OpenCTI.'));
   }
 
   function commitEditor() {
@@ -1045,5 +1082,5 @@
 
   function refreshAll() { cache.clear(); published.loaded = false; loadPublished(); if (current) renderAll(); }
 
-  OD.dash = { init, show, refreshAll, newWidgetFromQuery, openEntity, loadPublished, _state: () => state, _published: () => published };
+  OD.dash = { init, show, refreshAll, newWidgetFromQuery, openEntity, loadPublished, _state: () => state, _openEditor: (w) => openEditor(w, { isNew: true }), _published: () => published };
 })(typeof window !== 'undefined' ? window : globalThis);

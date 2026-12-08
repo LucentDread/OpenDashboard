@@ -265,29 +265,40 @@ Les **18 visualisations d’OpenCTI 6.7** sont disponibles, avec les mêmes limi
 | Texte | 0 | Markdown |
 | Attribut | 1 | attributs de la première entité |
 
-Chaque sélection de données est une requête en profondeur, modifiable dans l’explorateur. **Répartir par** porte sur :
+**L’éditeur de widget** pose les mêmes questions, dans le même ordre, pour tous les types (les sections sans objet pour un type n’apparaissent pas) :
+
+1. **Visualisation** : types regroupés (Chiffre, Listes, Répartitions, Évolution dans le temps, Autre), titre, tableau.
+2. **Données : quelles entités ?** : une requête en profondeur, modifiable dans l’explorateur (jusqu’à 5 séries pour les graphiques dans le temps).
+3. **Une valeur (barre, part…) par** (répartitions), **Pays affichés** (carte) ou **Axe du temps** (date placée sur l’axe, intervalle).
+4. **Nombre affiché** : pour chaque valeur, pays ou intervalle. Les options sont rédigées avec les mots de la requête (« nombre de rapports qui citent une relation « targets » vers ce pays »).
+5. **Valeurs affichées** (répartitions) : filtre, n plus grandes, « Autres », « (aucun) ».
+6. **Affichage** : colonnes, attributs, séries empilées, légende, couleurs.
+7. **Période** : la **date du widget** (période et tri) et la période (celle du tableau, propre au widget, ou aucune).
+8. **Taille**.
+
+**Une valeur par** porte sur :
 
 - un **attribut des résultats** : type, auteur, libellé, marquage, statut, type de rapport… ;
 - une **entité liée aux résultats** :
   - *par une relation* (ex. pays ciblés par les MOA, techniques utilisées par les malwares), comme la perspective « relations » d’OpenCTI ;
-  - *conteneur qui les cite* (rapports, groupements… où figure chaque résultat) ;
-  - *entité contenue*, quand les résultats sont des conteneurs (malwares, MOA… cités dans les rapports).
+  - *rapport / conteneur qui les cite* (rapports, groupements… où figure chaque résultat) ;
+  - *entité qu’ils contiennent*, quand les résultats sont des conteneurs (malwares, MOA… cités dans les rapports) ;
+  - *entité au bout d’une relation qu’ils citent*, quand les résultats sont des conteneurs : les relations que le rapport cite (comme après un import STIX), avec le type de relation, le côté (cible, source, les deux) et le type de l’entité. Seules les relations présentes dans les résultats comptent, pas celles du reste de la plateforme.
 
-Pour une entité liée, **Compter par** choisit :
+Pour une entité liée, **Lien** précise la relation ou le type d’entité, et **Valeur retenue pour chaque entité** choisit :
 
-- **chaque entité** : une valeur par entité liée, qui compte le nombre de résultats distincts. Exemple : requête « rapports au statut IN_PROGRESS », répartition « entité contenue : Malware » → nombre de rapports IN_PROGRESS qui citent chaque malware.
-- **un attribut de l’entité liée** (statut, libellé, marquage, auteur, type…) : une valeur par attribut, qui compte les résultats liés à au moins une entité ayant cette valeur. Exemple : requête « malwares », répartition « conteneur : Rapport », comptée par statut → nombre de malwares cités dans des rapports de chaque statut.
-
-  - *entité au bout d’une relation citée*, quand les résultats sont des conteneurs : les relations que le rapport cite (comme après un import STIX), avec le type de relation, l’extrémité (cible, source, les deux) et le type de l’entité. Seules les relations présentes dans les résultats comptent, pas celles du reste de la plateforme.
+- **son nom** : une valeur par entité liée. Exemple : requête « rapports au statut IN_PROGRESS », une valeur par « entité qu’ils contiennent : Malware » → nombre de rapports IN_PROGRESS qui citent chaque malware ;
+- **un de ses attributs** (statut, libellé, marquage, auteur, type…) : une valeur par attribut. Exemple : requête « malwares », une valeur par « rapport qui les cite », valeur retenue : son statut → nombre de malwares cités dans des rapports de chaque statut.
 
 Un résultat lié à plusieurs entités de valeurs différentes compte pour chacune. Les résultats sans entité liée n’apparaissent pas. Le nombre de conteneurs lus par entité est limité à 500 : au-delà, le widget signale « ⚠ comptes partiels ».
 
-**Compter** (Nombre, répartitions, séries temporelles) choisit ce qui est compté :
+**Nombre affiché** (Nombre, répartitions, carte, séries temporelles) :
 
-- **les résultats** (par défaut) : chaque entité de la requête compte pour 1 ;
-- **leurs liens** : chaque résultat compte pour le nombre d’entités distinctes qui lui sont liées, *par une relation* (sens, type de relation, type de l’entité liée), *par les conteneurs qui le citent*, ou *par ce qu’il contient*. Un résultat sans lien compte 0.
+- **nombre de résultats** (par défaut) : chaque entité de la requête compte pour 1 ;
+- **nombre de relations citées** (répartition ou carte « au bout d’une relation citée ») : chaque relation citée compte, une fois par rapport qui la cite ;
+- **nombre de liens de ces résultats…** : chaque résultat compte pour ses liens, *ses relations* (sens, type de relation, type de l’entité liée), *les conteneurs qui le citent*, *les entités qu’il contient* ou *les relations qu’il cite*. Un résultat sans lien compte 0.
 
-Exemple : requête « logiciels (observable) », Compter « leurs liens : relations, logiciel → entité liée, `has`, Vulnérabilités ». Le widget Nombre affiche le nombre de liens logiciel–vulnérabilité de la plateforme, et la répartition par éditeur affiche ces liens par éditeur. En barres verticales, il affiche ces liens par mois de création du logiciel. Quand la répartition porte sur le même lien que la mesure (une barre par vulnérabilité), chaque lien n’est compté qu’une fois.
+Exemple : requête « logiciels (observable) », Nombre affiché « nombre de liens de ces logiciels : ses relations, logiciel → entité liée, `has`, Vulnérabilités ». Le widget Nombre affiche le nombre de liens logiciel–vulnérabilité de la plateforme, et la répartition par éditeur affiche ces liens par éditeur. En barres verticales, il affiche ces liens par mois de création du logiciel. Quand la valeur porte sur le même lien que le nombre (une barre par vulnérabilité), chaque lien n’est compté qu’une fois.
 
 Les **observables** (logiciels, IPv4, domaines, URL, fichiers…) se requêtent comme les autres entités : types « … (observable) », « Tous observables », « Toutes entités et observables ». Champs : valeur, score, éditeur, version, CPE.
 
@@ -297,7 +308,7 @@ Les **observables** (logiciels, IPv4, domaines, URL, fichiers…) se requêtent 
 - **masquer « (aucun) »** ;
 - **au plus n valeurs** (les plus grandes), le reste regroupé dans **« Autres »** si on le souhaite.
 
-Le filtre porte aussi sur les répartitions par entité liée (nom de l’entité, ou attribut choisi dans « Compter par »). Nouveaux attributs de répartition : **type de marquage** (TLP, PAP…) et **type d’auteur**.
+Le filtre porte aussi sur les répartitions par entité liée (nom de l’entité, ou attribut retenu). Nouveaux attributs de répartition : **type de marquage** (TLP, PAP…) et **type d’auteur**.
 
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
 
@@ -308,7 +319,7 @@ Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barre
 | liés par une relation | les résultats reliés au pays, d’après toutes les relations de la plateforme | MOA → cible → pays |
 | au bout des relations citées dans les résultats | les rapports filtrés qui citent une relation vers le pays | pays ciblés dans les rapports « ransomware » |
 | contenus dans les résultats | les rapports filtrés qui contiennent le pays | pays mentionnés dans les rapports |
-| les résultats eux-mêmes | 1 par pays de la requête (ou ses liens, avec « Compter : leurs liens ») | requête sur des pays |
+| les résultats eux-mêmes | 1 par pays de la requête (ou ses liens, avec « nombre de liens ») | requête sur des pays |
 
 L’éditeur de la carte pose deux questions :
 
@@ -316,9 +327,9 @@ L’éditeur de la carte pose deux questions :
 2. **Nombre affiché pour chaque pays** : par exemple, pour « pays au bout des relations citées » :
    - *nombre de rapports qui citent une relation « targets » vers ce pays* (par défaut). C’est le même nombre que « rapports qui contiennent ce pays » dans OpenCTI quand chaque pays cité est la cible d’une relation ;
    - *nombre de relations vers ce pays citées dans les rapports* : deux modes opératoires qui ciblent la France dans un même rapport comptent 2, et une relation citée dans trois rapports compte 3 ;
-   - *autre calcul (avancé)* : chaque rapport pèse son nombre de liens d’un autre genre (ex. nombre de malwares qu’il contient).
+   - *nombre de liens d’un autre type de ces rapports* : chaque rapport compte pour ses liens d’un autre genre (ex. nombre de malwares qu’il contient).
 
-Les répartitions par entité liée posent la même question (« Nombre affiché pour chaque valeur »). Le widget signale « ⚠ aucun lien trouvé » quand le calcul avancé ne trouve aucun lien.
+Les répartitions par entité liée posent la même question (« Nombre affiché pour chaque valeur »). Le widget signale « ⚠ aucun lien trouvé » quand le nombre de liens choisi ne trouve aucun lien.
 
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
 
@@ -346,7 +357,7 @@ Comme les filtres de date d’OpenCTI, une temporalité se règle :
 
 On choisit :
 
-- **la date filtrée** : date de création de la plate-forme (`created_at`), date de création originale (`created`), date de publication, date de modification (`updated_at`), date de modification originale (`modified`), première ou dernière observation. Ce sont les libellés d’OpenCTI. Pour le tableau, « date de référence de chaque widget » laisse chaque widget utiliser la sienne ;
+- **la date filtrée** : date de création de la plate-forme (`created_at`), date de création originale (`created`), date de publication, date de modification (`updated_at`), date de modification originale (`modified`), première ou dernière observation. Ce sont les libellés d’OpenCTI. Pour le tableau, « date de chaque widget » laisse chaque widget utiliser la sienne ;
 - **la condition** : les N dernières minutes, heures, jours, semaines, mois ou années ; après ; avant ; entre deux dates ; ou un jour précis ;
 - **chaque borne** : une date précise (heure facultative) ou une date relative à maintenant (« il y a 3 heures »).
 

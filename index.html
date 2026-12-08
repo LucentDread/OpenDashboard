@@ -445,6 +445,13 @@ dialog#wedit { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 2
 .dsel-q { margin: 0; font-size: 13px; color: var(--ink-2); }
 .dsel-q b { color: var(--ink); }
 .swatch { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.wsec { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line-2); border-radius: 8px; background: var(--surface); }
+.wsec > h4 { margin: 0; display: flex; align-items: center; gap: 8px; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+.wsec-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); font: 600 11.5px var(--f-mono); flex: none; }
+.wsec .sub { display: grid; gap: 10px; padding: 10px; margin-left: 10px; border-left: 2px solid var(--accent-soft); background: var(--surface-2); border-radius: 0 6px 6px 0; }
+.wtype-groups { display: grid; gap: 8px; }
+.wtype-group { display: grid; gap: 4px; }
+.wtype-g { font-size: 11.5px; color: var(--ink-3); font-weight: 500; text-transform: uppercase; letter-spacing: .04em; }
 .params { display: grid; gap: 12px; padding: 12px; border: 1px dashed var(--line); border-radius: 8px; }
 .rel-edit { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
 .rel-edit select { width: auto; flex: 1 1 160px; }

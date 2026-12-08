@@ -197,7 +197,7 @@
     return OD.agg.groupBy(items, attr, wts ? (n) => wts.get(n.id) || 0 : null);
   }
 
-  /** Champ de date filtré : celui de la temporalité, ou la date de référence du widget (« auto »). */
+  /** Champ de date filtré : celui de la temporalité, ou la date du widget (« auto »). */
   function timeField(w, t) {
     const p = w.params || {};
     if (t && t.field && t.field !== 'auto') return t.field;

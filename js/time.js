@@ -7,7 +7,7 @@
  *     n, unit,          // op 'last' : les n dernières unités jusqu'à maintenant
  *     from, to }        // valeurs : { mode: 'abs', date: '2026-01-01T08:00' } (heure locale)
  *                       //        ou { mode: 'rel', n: 3, unit: 'hours' } (= maintenant − 3 h)
- * field 'auto' = la date de référence de chaque widget.
+ * field 'auto' = la date de chaque widget.
  * Les dates relatives sont résolues en dates absolues à chaque exécution :
  * la requête envoyée à OpenCTI ne contient que des dates ISO (gte / lte).
  */
@@ -104,7 +104,7 @@
   /** Résumé en français : « Publication · 7 derniers jours ». */
   function describe(t, { fieldLabel } = {}) {
     if (!t || !t.op || t.op === 'all') return 'Toutes dates';
-    const field = t.field === 'auto' || !t.field ? (fieldLabel || 'Date de référence') : (FIELDS[t.field] || t.field);
+    const field = t.field === 'auto' || !t.field ? (fieldLabel || 'Date du widget') : (FIELDS[t.field] || t.field);
     let what;
     if (t.op === 'last') what = lastLabel(t.n, t.unit);
     else if (t.op === 'gt') what = fmtVal(t.from, 'après');

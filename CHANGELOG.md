@@ -6,6 +6,14 @@
 - **Publier** un tableau (menu Gérer ⋯) : visible par tous les utilisateurs du serveur `tools/serve.js`, en lecture seule. Mise à jour, retrait, copie locale et lien direct.
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
+### Éditeur de widget plus simple
+- Mêmes sections numérotées, dans le même ordre, pour tous les types : Visualisation, Données, Une valeur par / Pays affichés / Axe du temps, Nombre affiché, Valeurs affichées, Affichage, Période, Taille.
+- **Nombre affiché** remplace « Compter » partout, en un seul choix formulé avec les mots de la requête ; le calcul « nombre de liens » s’ouvre en dessous au lieu d’un second menu.
+- « Répartir par » devient **Une valeur par** ; « Compter par » devient **Valeur retenue pour chaque entité liée**, sous le lien.
+- « Date de référence » devient **Date du widget**, rangée avec la période ; pour les graphiques dans le temps, **Axe du temps** regroupe la date de l’axe et l’intervalle.
+- Types de widget regroupés (Chiffre, Listes, Répartitions, Évolution dans le temps, Autre). Textes d’aide raccourcis.
+- Les tableaux enregistrés s’ouvrent sans changement : seuls les libellés et la disposition changent.
+
 ### Nouveautés
 - **Relations citées dans les rapports** : nouvelle dimension « entité au bout d’une relation citée » pour la carte, les répartitions et la mesure « Compter ». Exemple : pays ciblés (`targets`) d’après les seules relations des rapports filtrés, au lieu des relations de toute la plateforme. La carte propose aussi les pays **contenus** dans les résultats.
 - **Condition « Cite une relation… »** (`citesRelation`) : conteneurs qui citent une relation, avec source et cible en sous-requêtes. Exemple : rapports qui citent « mode opératoire → targets → France ».
