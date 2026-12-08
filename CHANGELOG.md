@@ -1,6 +1,6 @@
 # Changements
 
-## Non publié
+## 1.0.0 — 2026-12-08
 
 ### Tableaux publiés
 - **Publier** un tableau (menu Gérer ⋯) : visible par tous les utilisateurs du serveur `tools/serve.js`, en lecture seule. Mise à jour, retrait, copie locale et lien direct.
