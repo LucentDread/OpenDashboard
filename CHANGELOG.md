@@ -25,6 +25,7 @@
 - Légende avec les bornes de chaque classe. Nouveau module `js/choro.js`.
 
 ### Confort
+- Favicon (barres et loupe aux couleurs de l’application), intégré à la page : aucun fichier ni accès réseau.
 - Éditeur de widget : changer un réglage ne fait plus remonter le panneau en haut (position de défilement et champ actif conservés).
 - Champs à choix multiples : en quittant le champ (clic ailleurs, Tab), le texte de recherche s’efface et seules les bulles restent.
 - Puces de marquage TLP : texte centré verticalement.
