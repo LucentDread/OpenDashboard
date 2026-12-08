@@ -221,21 +221,35 @@
           data.items.length && size.h > 90 ? h('div', { class: 'big-names' }, data.items.slice(0, 5).map(name).join(' · ') + (data.items.length > 5 ? ' …' : '')) : null);
       }
       case 'list': {
-        const rows = Math.max(2, Math.floor((size.h - 34) / 38));
-        const t = app.resultsTable(data.items, rows, size.w < 700);
-        t.querySelectorAll('tbody tr').forEach((tr, i) => { tr.classList.add('link'); tr.addEventListener('click', () => pick(data.items[i])); });
-        return h('div', { class: 'table-wrap flush' }, t);
+        const columns = p.columns && p.columns.length ? p.columns : OD.table.defaultColumns(data.items, { dateField: data.field, compact: size.w < 520 });
+        return OD.table.render({ app, items: data.items, columns, stateKey: `w:${w.id}`, onOpen: pick, emptyText: 'La requête ne renvoie aucune entité.' });
       }
       case 'timeline': {
         if (!data.items.length) return ch.empty('Aucune entité.');
-        return h('ol', { class: 'tline', style: `max-height:${size.h}px` }, data.items.slice(0, 60).map((n) => {
+        // Toutes les entités, ajoutées par paquets au fil du défilement.
+        const ol = h('ol', { class: 'tline', style: `max-height:${size.h}px` });
+        const item = (n) => {
           const li = h('li', { class: 'link' },
             h('span', { class: 'when' }, app.fmtDate(n[data.field] || n.created_at)),
             h('span', { class: 'what' }, h('b', {}, name(n)), h('small', {}, n.entity_type, n.createdBy?.name ? ` · ${n.createdBy.name}` : ''),
               h('span', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), (n.objectLabel || []).slice(0, 3).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value)))));
           li.addEventListener('click', () => pick(n));
           return li;
-        }));
+        };
+        let done = 0;
+        const sentinel = h('li', { class: 'tline-more', 'aria-hidden': 'true' });
+        const more = () => {
+          const end = Math.min(data.items.length, done + 60);
+          for (; done < end; done++) sentinel.before(item(data.items[done]));
+          if (done >= data.items.length) sentinel.remove();
+        };
+        ol.append(sentinel);
+        more();
+        if (done < data.items.length && typeof IntersectionObserver !== 'undefined') {
+          const io = new IntersectionObserver((es) => { if (es.some((e) => e.isIntersecting)) { more(); if (done >= data.items.length) io.disconnect(); } }, { root: ol, rootMargin: '200px 0px' });
+          io.observe(sentinel);
+        }
+        return ol;
       }
       case 'bookmark': {
         if (!data.items.length) return ch.empty('Aucun favori. Ajoutez-en depuis OpenCTI (étoile sur la fiche d’une entité).');

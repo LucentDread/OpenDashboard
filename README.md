@@ -198,7 +198,8 @@ Les **18 visualisations d’OpenCTI 6.7** sont disponibles, avec les mêmes limi
 | Type | Sélections | Paramètres |
 |---|---|---|
 | Nombre | 1 | comparaison avec la période précédente |
-| Liste, Chronologie | 1 | date de tri ; la Chronologie est, comme dans OpenCTI, une liste d’entités sur une frise |
+| Liste | 1 | date de tri, **colonnes** au choix et dans l’ordre voulu ; toutes les entités, tri par colonne, sélection vers OpenCTI (voir plus bas) |
+| Chronologie | 1 | date de tri ; comme dans OpenCTI, une liste d’entités sur une frise |
 | Liste (répartition), Anneau, Radar, Aire polaire, Nuage de mots | 1 | attribut de répartition |
 | Barres horizontales | 2 | attribut de répartition |
 | Treemap | 1 | attribut, une couleur par case |
@@ -213,6 +214,16 @@ Chaque sélection de données est une requête en profondeur, modifiable dans l�
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
 
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
+
+### Listes : toutes les entités, sélection et modifications en masse
+
+Le widget Liste (et le tableau de résultats de l’explorateur) affiche **toutes** les entités de la requête, dans la limite du garde-fou « éléments max. par étape » des Réglages. Les données sont chargées en une fois ; seules les lignes sont ajoutées à la page par paquets de 60, au fil du défilement, ce qui reste léger pour le navigateur même avec des milliers d’entités. La Chronologie fonctionne de la même façon.
+
+- Un clic sur un en-tête trie la liste (croissant, décroissant, puis ordre d’origine).
+- Les cases à cocher sélectionnent des entités (la case d’en-tête : toutes, y compris celles pas encore affichées).
+- **Ouvrir dans OpenCTI ↗** ouvre la page *Données → Entités* d’OpenCTI filtrée sur la sélection (`?filters=` avec la clé `ids`). On y retrouve les entités cochées et la barre d’actions d’OpenCTI pour les **modifications en masse** (libellés, marquages, statut, auteur, ajout à un conteneur, suppression…).
+- Au-delà de 150 entités, la sélection est découpée en plusieurs liens (« OpenCTI 1–150 ↗ », « 151–300 ↗ »…) : chaque identifiant allonge l’URL, et un nginx par défaut refuse les requêtes de plus de 8 Ko.
+- Le bouton n’est actif qu’en mode instance.
 
 ### Temporalité
 
@@ -242,6 +253,7 @@ js/ui.js              socle de l’interface : explorateur, journal, réglages, 
 js/dash.js            tableaux de bord : gestion, mise en page, temporalité, éditeur de widget
 js/time.js            temporalité : dates relatives ou précises, intervalles, résumés
 js/widgets.js         catalogue des 18 widgets, calcul des données, rendu
+js/table.js           tableau d’entités : colonnes, rendu progressif, tri, sélection vers OpenCTI
 js/charts.js          graphiques SVG sans dépendance (anneau, radar, treemap, carte…)
 js/search.js          page Recherche et fiche entité
 js/main.js            démarrage

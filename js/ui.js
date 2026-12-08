@@ -597,7 +597,7 @@
         h('span', {}, h('b', {}, res.stats.ms.toLocaleString('fr-FR')), 'ms'));
       $('#final-filters').textContent = JSON.stringify(res.filters, null, 2);
       $('#result-count').textContent = `(${res.items.length})`;
-      $('#results').replaceChildren(resultsTable(res.items, 500));
+      $('#results').replaceChildren(OD.table.render({ app, items: res.items, stateKey: 'explorer', onOpen: (n) => OD.dash.openEntity(n.id) }));
       if (!res.items.length && res.emptySubqueries.length) {
         $('#results').prepend(h('div', { class: 'note', style: 'margin:12px' },
           `Aucun résultat parce qu’une sous-requête ne trouve rien : ${res.emptySubqueries.map((d) => `« ${d} »`).join(', ')}. `,
@@ -823,13 +823,16 @@
    * /dashboard/id/<id> est la route d'OpenCTI qui redirige vers la bonne page selon le type.
    * URL vide : même serveur que la page (nginx d'OpenCTI, ou tools/serve.js qui redirige /dashboard).
    */
+  function openctiUrl(path) {
+    if (settings.mode !== 'live') return null;
+    return `${(settings.url || '').replace(/\/+$/, '')}${path}`;
+  }
   function openctiLink(id) {
-    if (settings.mode !== 'live' || !id) return null;
-    return `${(settings.url || '').replace(/\/+$/, '')}/dashboard/id/${encodeURIComponent(id)}`;
+    return id ? openctiUrl(`/dashboard/id/${encodeURIComponent(id)}`) : null;
   }
 
   const app = {
-    openctiLink,
+    openctiLink, openctiUrl,
     h, $, $$, store, clone, toast, copy, picker, sel, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
     resultsTable, tlpChip, statusChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
     currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,

@@ -13,6 +13,7 @@ require('../js/engine.js');
 require('../vendor/world-110m.js');
 require('../js/time.js');
 require('../js/widgets.js');
+require('../js/table.js');
 const OD = globalThis.OD;
 
 async function main() {
@@ -145,6 +146,26 @@ async function main() {
     assert.ok(sugg.some((o) => o.value === 'IN_PROGRESS' && o.color));
     const g = OD.agg.groupBy(all, 'status');
     assert.equal(g.reduce((n, x) => n + x.count, 0), all.length);
+  });
+
+  await check('sélection → liens OpenCTI (Données → Entités) par lots', async () => {
+    const ids = Array.from({ length: 320 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+    const app = { openctiUrl: (path) => `https://opencti.interne${path}` };
+    const links = OD.table.openctiLinks(app, ids);
+    assert.deepEqual(links.map((l) => [l.from, l.to]), [[1, 150], [151, 300], [301, 320]]);
+    const u = new URL(links[0].url);
+    assert.equal(u.pathname, '/dashboard/data/entities');
+    const f = JSON.parse(u.searchParams.get('filters'));
+    assert.deepEqual(f, { mode: 'and', filters: [{ key: 'ids', values: ids.slice(0, 150), operator: 'eq', mode: 'or' }], filterGroups: [] });
+    assert.ok(links.every((l) => l.url.length < 8000), 'URL sous la limite nginx par défaut');
+    // mode mock : pas de lien
+    assert.deepEqual(OD.table.openctiLinks({ openctiUrl: () => null }, ids), []);
+  });
+
+  await check('colonnes par défaut du widget Liste', async () => {
+    assert.deepEqual(OD.table.defaultColumns([{}], { dateField: 'published' }), ['name', 'entity_type', 'createdBy', 'objectLabel', 'objectMarking', 'published']);
+    assert.ok(OD.table.defaultColumns([{ status: { template: { name: 'NEW' } } }]).includes('status'));
+    assert.ok(OD.table.COLUMN_KEYS.every((k) => OD.table.COLUMNS[k] && OD.LABELS.label(k) !== k), 'chaque colonne a un libellé');
   });
 
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }

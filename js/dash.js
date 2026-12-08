@@ -588,8 +588,32 @@
         h('div', { class: 'checks' }, Object.entries(WG().ATTRIBUTES).map(([k, l]) => h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: (p.attributes || []).includes(k), onchange: (e) => { p.attributes = e.target.checked ? [...(p.attributes || []), k] : (p.attributes || []).filter((x) => x !== k); } }), l)))));
     }
+    if (w.type === 'list') parts.push(columnsEditor(w));
     if (T.cat === 'number') parts.push(h('p', { class: 'muted' }, 'Avec une temporalité qui a un début (ex. 7 derniers jours), le nombre est comparé à la période précédente de même durée.'));
     return parts.length ? h('div', { class: 'params' }, parts) : null;
+  }
+
+  // Colonnes du widget Liste : ordre et choix. Sans choix explicite, colonnes par défaut
+  // (statut ajouté automatiquement quand les entités en ont un).
+  function columnsEditor(w) {
+    const p = w.params;
+    const L = OD.LABELS.label;
+    const cols = p.columns && p.columns.length ? p.columns.slice() : OD.table.defaultColumns([], { dateField: p.dateField || WG().defaultDateField(w.dataSelection[0]?.query) });
+    const set = (next) => { p.columns = next; renderEditor(); };
+    const move = (i, d) => { const c = cols.slice(); [c[i], c[i + d]] = [c[i + d], c[i]]; set(c); };
+    const chips = h('div', { class: 'colchips' }, cols.map((k, i) => h('span', { class: 'colchip' },
+      h('button', { type: 'button', class: 'mv', 'aria-label': `Déplacer ${L(k)} à gauche`, disabled: i === 0 ? 'disabled' : null, onclick: () => move(i, -1) }, '‹'),
+      h('span', {}, L(k)),
+      h('button', { type: 'button', class: 'mv', 'aria-label': `Déplacer ${L(k)} à droite`, disabled: i === cols.length - 1 ? 'disabled' : null, onclick: () => move(i, 1) }, '›'),
+      cols.length > 1 ? h('button', { type: 'button', class: 'x', 'aria-label': `Retirer ${L(k)}`, onclick: () => set(cols.filter((x) => x !== k)) }, '✕') : null)));
+    const rest = OD.table.COLUMN_KEYS.filter((k) => !cols.includes(k));
+    const add = rest.length ? app.sel([['', 'Ajouter une colonne…'], ...rest.map((k) => [k, L(k)])], '', (v) => { if (v) set([...cols, v]); }, { 'aria-label': 'Ajouter une colonne' }) : null;
+    return h('div', { class: 'field' },
+      h('span', {}, `Colonnes${p.columns && p.columns.length ? '' : ' (par défaut)'}`),
+      chips,
+      h('div', { class: 'btn-row' }, add,
+        p.columns && p.columns.length ? h('button', { type: 'button', class: 'btn small ghost', onclick: () => set(undefined) }, 'Colonnes par défaut') : null),
+      h('p', { class: 'muted', style: 'margin:0' }, 'Toutes les entités de la requête sont listées (jusqu’au garde-fou des Réglages), au fil du défilement. Cliquez sur un en-tête pour trier, cochez des lignes pour les ouvrir ensemble dans OpenCTI.'));
   }
 
   function commitEditor() {
@@ -637,5 +661,5 @@
 
   function refreshAll() { cache.clear(); if (current) renderAll(); }
 
-  OD.dash = { init, show, refreshAll, newWidgetFromQuery, _state: () => state };
+  OD.dash = { init, show, refreshAll, newWidgetFromQuery, openEntity, _state: () => state };
 })(typeof window !== 'undefined' ? window : globalThis);
