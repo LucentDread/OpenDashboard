@@ -310,6 +310,8 @@ Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barre
 | contenus dans les résultats | les rapports filtrés qui contiennent le pays | pays mentionnés dans les rapports |
 | les résultats eux-mêmes | 1 par pays de la requête (ou ses liens, avec « Compter : leurs liens ») | requête sur des pays |
 
+Avec « pays au bout des relations citées », la carte compte par défaut les **rapports** qui citent une relation vers le pays : c’est le même nombre que « rapports qui contiennent ce pays » dans OpenCTI quand chaque pays cité est la cible d’une relation. **Compter : leurs liens** reprend alors le même lien et compte les **relations citées** : deux modes opératoires qui ciblent la France dans un même rapport comptent 2, et une relation citée dans trois rapports compte 3. Le widget signale « ⚠ aucun lien trouvé » quand le réglage de « Compter » ne trouve aucun lien.
+
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
 
 ### Listes : toutes les entités, sélection et modifications en masse

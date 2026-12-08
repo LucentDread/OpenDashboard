@@ -797,11 +797,14 @@
       const tt = asList(targetTypes);
       const tset = new Set(expandTypes(tt));
       const links = new Map(); // id lié → { node, srcs }
-      const add = (src, node) => {
+      // rid : relation citée (containedRel) → on retient aussi les relations de chaque résultat
+      const add = (src, node, rid = null) => {
         if (!node || !node.id) return;
         if (tset.size && !tset.has(node.entity_type)) return;
-        if (!links.has(node.id)) links.set(node.id, { node, srcs: new Set() });
-        links.get(node.id).srcs.add(src);
+        if (!links.has(node.id)) links.set(node.id, { node, srcs: new Set(), rels: rid ? new Map() : null });
+        const l = links.get(node.id);
+        l.srcs.add(src);
+        if (rid && l.rels) { if (!l.rels.has(src)) l.rels.set(src, new Set()); l.rels.get(src).add(rid); }
       };
       let truncated = 0;
       for (let i = 0; i < ids.length; i += 200) {
@@ -834,8 +837,8 @@
           const relFields = `... on StixCoreRelationship { id relationship_type from { ${fields} } to { ${fields} } }`;
           const addRel = (cid, r) => {
             if (!r || !r.relationship_type || (rels.size && !rels.has(r.relationship_type))) return;
-            if (end !== 'from') add(cid, r.to);
-            if (end !== 'to') add(cid, r.from);
+            if (end !== 'from') add(cid, r.to, r.id);
+            if (end !== 'to') add(cid, r.from, r.id);
           };
           let after = null;
           do {
@@ -880,19 +883,23 @@
       // weights : poids de chaque résultat (Map id → nombre), quand le widget compte des liens d'un autre genre ;
       // 'pairs' : on compte les liens eux-mêmes (mesure = dimension), chaque couple résultat–entité liée une fois.
       const pairs = weights === 'pairs';
+      // Liens d'une entité liée : couples résultat–entité ; pour les relations citées, relations citées par résultat
+      // (une relation citée dans trois rapports compte trois fois).
+      const occ = (l) => (l.rels ? [...l.rels.values()].reduce((n, x) => n + x.size, 0) : l.srcs.size);
       const sum = (srcs) => (weights && !pairs ? [...srcs].reduce((n, x) => n + (weights.get(x) || 0), 0) : srcs.size);
       let out;
       if (!full) {
-        out = [...links.values()].map(({ node, srcs }) => ({ key: node.representative?.main || node.name || node.id, id: node.id, entity: node, count: sum(srcs) }));
+        out = [...links.values()].map((l) => ({ key: l.node.representative?.main || l.node.name || l.node.id, id: l.node.id, entity: l.node, count: pairs ? occ(l) : sum(l.srcs) }));
       } else {
         const g = GROUP_BY[attribute] || GROUP_BY.entity_type;
         const byKey = new Map();
         const nPairs = new Map();
-        for (const { node, srcs } of links.values()) {
+        for (const l of links.values()) {
+          const { node, srcs } = l;
           for (const k of g.get(node)) {
             if (!byKey.has(k)) byKey.set(k, new Set());
             srcs.forEach((x) => byKey.get(k).add(x));
-            nPairs.set(k, (nPairs.get(k) || 0) + srcs.size);
+            nPairs.set(k, (nPairs.get(k) || 0) + occ(l));
           }
         }
         out = [...byKey].map(([key, srcs]) => ({ key, count: pairs ? nPairs.get(key) : sum(srcs) }));
@@ -910,7 +917,8 @@
     async linkCounts(ids, opts = {}, ctx = this.newCtx()) {
       const links = await this.linkedDistribution(ids, { ...opts, attribute: 'entity', raw: true }, ctx);
       const out = new Map(ids.map((id) => [id, 0]));
-      for (const { srcs } of links.values()) srcs.forEach((s) => out.set(s, (out.get(s) || 0) + 1));
+      // Relations citées : nombre de relations citées par le résultat ; sinon nombre d'entités liées distinctes
+      for (const { srcs, rels } of links.values()) srcs.forEach((s) => out.set(s, (out.get(s) || 0) + (rels ? rels.get(s).size : 1)));
       return out;
     }
 

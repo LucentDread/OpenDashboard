@@ -104,10 +104,15 @@
   const total = (items, wts) => (wts ? items.reduce((n, x) => n + (wts.get(x.id) || 0), 0) : items.length);
 
   /** La mesure porte-t-elle sur le même lien que la dimension de répartition ? (alors on compte les liens eux-mêmes) */
-  function sameLink(p, attr) {
+  function sameLink(p, attr, w = {}) {
     const m = p.measure;
     if (!countsLinks(p) || (m.via || 'related') !== attr) return false;
-    const lt = attr === 'related' ? p.related?.targetType : p.linked?.targetType;
+    // Carte : l'entité liée est toujours un pays
+    const lt = w.type === 'map' ? 'Country' : attr === 'related' ? p.related?.targetType : p.linked?.targetType;
+    if (w.type === 'map' && (m.targetType || 'Country') !== 'Country') return false;
+    if (w.type === 'map') return attr === 'related'
+      ? (m.direction || 'out') === (p.related?.direction || 'out') && asList(m.relationship).join() === asList(p.related?.relationship).join()
+      : attr !== 'containedRel' || ((m.end || 'to') === (p.linked?.end || 'to') && asList(m.relationship).join() === asList(p.linked?.relationship).join());
     if ((m.targetType || '') !== (lt || '')) return false;
     if (attr === 'containedRel') return (m.end || 'to') === (p.linked?.end || 'to') && asList(m.relationship).join() === asList(p.linked?.relationship).join();
     if (attr !== 'related') return true;
@@ -169,9 +174,9 @@
 
   async function distributionRaw(engine, items, p, w, wts = null) {
     let attr = p.attribute || 'entity_type';
-    if (wts && w.type !== 'map' && sameLink(p, attr)) wts = 'pairs';
     // Carte : pays liés par une relation, contenus dans les résultats, ciblés par une relation qu'ils citent, ou eux-mêmes
     if (w.type === 'map' && !['related', 'self', 'contained', 'containedRel'].includes(attr)) attr = 'related';
+    if (wts && sameLink(p, attr, w)) wts = 'pairs';
     if (attr === 'self') return items.map((n) => ({ key: n.name || n.representative?.main, id: n.id, entity: n, count: wts ? wts.get(n.id) || 0 : 1 })).filter((x) => x.count > 0);
     if (attr === 'related') {
       const r = p.related || {};
@@ -221,6 +226,7 @@
       const [cur, prev] = await Promise.all([run(sels[0].query), range && range.start ? run(sels[0].query, OD.time.previous(range, now)) : null]);
       const [wc, wp] = await Promise.all([weightsFor(engine, cur.items, p), prev ? weightsFor(engine, prev.items, p) : null]);
       if (wc) stats.requests += 1 + (wp ? 1 : 0);
+      if (wc && cur.items.length && ![...wc.values()].some(Boolean)) { stats.warning = 'Compter : aucun lien trouvé pour ces résultats. Vérifiez le type de lien, la relation et le type de l’entité dans « Compter ».'; stats.warnLabel = 'aucun lien trouvé'; }
       data = { count: total(cur.items, wc), prev: prev ? total(prev.items, wp) : null, items: cur.items, links: !!wc, results: cur.items.length };
     } else if (T.cat === 'list') {
       const res = await run(sels[0].query);
@@ -240,6 +246,7 @@
       const results = await Promise.all(sels.map((s) => run(s.query)));
       const wts = countsLinks(p) ? await Promise.all(results.map((r) => weightsFor(engine, r.items, p))) : null;
       if (wts) stats.requests += wts.length;
+      if (wts && results.some((r) => r.items.length) && wts.every((m) => ![...m.values()].some(Boolean))) { stats.warning = 'Compter : aucun lien trouvé pour ces résultats. Vérifiez le type de lien, la relation et le type de l’entité dans « Compter ».'; stats.warnLabel = 'aucun lien trouvé'; }
       const ts = OD.agg.timeSeries(results.map((r) => r.items), field, p.interval || 'month', field === tField ? range : null,
         wts ? wts.map((m) => (n) => m.get(n.id) || 0) : null);
       data = { keys: ts.keys, series: ts.values.map((values, i) => ({ label: sels[i].label || `Série ${i + 1}`, values })) };
@@ -251,6 +258,9 @@
       stats.requests += isLinked(p.attribute) || w.type === 'map' ? 1 : 0;
       const cut = groups.reduce((n, g) => n + (g.truncated || 0), 0);
       if (cut) stats.warning = `${cut} entité(s) citée(s) dans plus de conteneurs que la limite lue (${engine.options.objectsPerContainer}) : comptes partiels`;
+      if (countsLinks(p) && results.some((r) => r.items.length) && wts.every((m) => !m || ![...m.values()].some(Boolean))) {
+        { stats.warning = 'Compter : aucun lien trouvé pour ces résultats. Vérifiez le type de lien, la relation et le type de l’entité dans « Compter ».'; stats.warnLabel = 'aucun lien trouvé'; }
+      }
       if (w.type === 'horizontal-bar') {
         const order = new Map();
         groups.forEach((g) => g.forEach((x) => order.set(x.key, (order.get(x.key) || 0) + x.count)));

@@ -287,7 +287,7 @@
     const t = data.time ? h('span', { class: `tchip${own === 'own' ? ' own' : ''}`, title: `${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField })}\n${rangeText(data.range)}${own === 'own' ? '\n(temporalité propre au widget)' : '\n(temporalité du tableau)'}` },
       `⏱ ${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField }).split(' · ')[1]}`)
       : own === 'none' && current.time.op !== 'all' ? h('span', { class: 'tchip', title: 'Ce widget ignore la temporalité du tableau' }, '⏱ toutes dates') : null;
-    const warn = data.stats.warning ? h('span', { class: 'warn', title: data.stats.warning }, '⚠ comptes partiels') : null;
+    const warn = data.stats.warning ? h('span', { class: 'warn', title: data.stats.warning }, `⚠ ${data.stats.warnLabel || 'comptes partiels'}`) : null;
     return [t, warn, h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
   }
 
@@ -761,6 +761,20 @@
    * Avec les liens, chaque résultat pèse le nombre d'entités distinctes qui lui sont liées
    * (par une relation, par les conteneurs qui le citent, ou par ce qu'il contient).
    */
+  /**
+   * « Compter : leurs liens » reprend le lien de la répartition / de la carte quand il y en a un
+   * (ex. carte « pays au bout des relations citées » → relations targets citées vers des pays).
+   */
+  function defaultMeasure(w) {
+    const p = w.params;
+    const map = w.type === 'map';
+    const dim = map ? (['contained', 'containedRel', 'self'].includes(p.attribute) ? p.attribute : 'related') : p.attribute;
+    if (dim === 'containedRel') return { kind: 'links', via: 'containedRel', relationship: asList(p.linked?.relationship), end: p.linked?.end || 'to', targetType: map ? 'Country' : p.linked?.targetType || '' };
+    if (dim === 'related') return { kind: 'links', via: 'related', relationship: asList(p.related?.relationship), direction: p.related?.direction || 'out', targetType: map ? 'Country' : p.related?.targetType || '' };
+    if (dim === 'contained' || dim === 'container') return { kind: 'links', via: dim, targetType: map ? 'Country' : p.linked?.targetType || '' };
+    return { kind: 'links', via: 'related', direction: 'out', relationship: [], targetType: '' };
+  }
+
   function measureEditor(w) {
     const p = w.params;
     const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
@@ -768,7 +782,7 @@
     const kind = p.measure && p.measure.kind === 'links' ? 'links' : 'items';
     const head = h('label', { class: 'field' }, h('span', {}, 'Compter'),
       app.sel([['items', `les résultats (${S})`], ['links', 'leurs liens (relations, conteneurs, contenu)…']], kind, (v) => {
-        p.measure = v === 'links' ? { kind: 'links', via: 'related', direction: 'out', relationship: [], targetType: '' } : undefined; renderEditor();
+        p.measure = v === 'links' ? defaultMeasure(w) : undefined; renderEditor();
       }, { 'aria-label': 'Compter' }));
     if (kind !== 'links') return head;
     const m = p.measure;
@@ -794,13 +808,19 @@
       parts.push(app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Container'].includes(t))], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité contenue' }));
     }
     const what = m.targetType ? app.noun(m.targetType) : via === 'container' ? 'conteneurs' : 'entités';
-    const rel = via === 'related' && (m.relationship || [])[0] ? ` par « ${m.relationship[0]} »` : '';
+    const rel = (via === 'related' || via === 'containedRel') && (m.relationship || [])[0] ? ` par « ${m.relationship[0]} »` : '';
     const help = via === 'related'
       ? `Chaque résultat compte pour le nombre de ${what} distincts qui lui sont liés${rel} (0 s’il n’en a aucun). Ex. : Logiciels (observable) → a → Vulnérabilités = nombre de liens logiciel–vulnérabilité.`
       : via === 'container' ? `Chaque résultat compte pour le nombre de ${what} qui le citent.`
-        : via === 'containedRel' ? `Chaque résultat (conteneur) compte pour le nombre de ${what} distincts au bout des relations qu’il cite.`
+        : via === 'containedRel' ? `Chaque résultat (conteneur) compte pour le nombre de relations qu’il cite${rel.replace(' par', ' de type')} vers des ${what}.`
           : `Chaque résultat (conteneur) compte pour le nombre de ${what} qu’il contient.`;
-    return h('div', { class: 'field' }, head, h('div', { class: 'rel-edit' }, parts), h('p', { class: 'muted', style: 'margin:0' }, help));
+    // Même lien que la dimension (ex. carte « pays au bout des relations citées » + Compter ces relations)
+    const dim = w.type === 'map' ? (['contained', 'containedRel', 'self'].includes(p.attribute) ? p.attribute : 'related') : p.attribute;
+    const same = dim === via && (via !== 'containedRel' || ((m.end || 'to') === (p.linked?.end || 'to') && asList(m.relationship).join() === asList(p.linked?.relationship).join()));
+    const sameNote = !same ? null : h('div', { class: 'note' }, via === 'containedRel'
+      ? 'Même lien que la répartition : chaque valeur compte les relations citées (une relation citée dans trois rapports compte trois fois), au lieu du nombre de rapports. Ex. : deux modes opératoires qui ciblent la France dans un même rapport comptent 2.'
+      : 'Même lien que la répartition : chaque valeur compte les liens eux-mêmes ; c’est en général le même nombre que sans cette option.');
+    return h('div', { class: 'field' }, head, h('div', { class: 'rel-edit' }, parts), h('p', { class: 'muted', style: 'margin:0' }, help), sameNote);
   }
 
   /**

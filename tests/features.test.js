@@ -369,9 +369,21 @@ async function main() {
     assert.equal(fr.items.length, frAll.groups.find((g) => g.key === 'France').count);
     const notFr = await engine.run({ type: 'Report', where: { citesRelation: { relationship: ['targets'], to: { type: 'Country', where: { field: 'name', op: 'eq', value: 'France' } } }, negate: true } });
     assert.equal(notFr.items.length + fr.items.length, (await engine.run({ type: 'Report' })).items.length);
-    // mesure : nombre de pays ciblés cités par rapport
-    const n = await OD.widgets.compute({ type: 'number', dataSelection: sel(), params: { ...none, measure: { kind: 'links', via: 'containedRel', relationship: ['targets'], end: 'to', targetType: 'Country' } } }, { engine });
-    assert.equal(n.count, frAll.groups.reduce((t, g) => t + g.count, 0));
+    // mesure : relations targets → pays citées (une relation citée dans deux rapports compte deux fois)
+    const m = { kind: 'links', via: 'containedRel', relationship: ['targets'], end: 'to', targetType: 'Country' };
+    const occ = new Map();
+    let total = 0;
+    for (const raw of data.entities.filter((e) => e.entity_type === 'Report')) {
+      raw.objects.map((id) => rel.get(id)).filter((x) => x && x.relationship_type === 'targets' && byId.get(x.toId)?.entity_type === 'Country')
+        .forEach((x) => { total++; const c = byId.get(x.toId).name; occ.set(c, (occ.get(c) || 0) + 1); });
+    }
+    const n = await OD.widgets.compute({ type: 'number', dataSelection: sel(), params: { ...none, measure: m } }, { engine });
+    assert.equal(n.count, total);
+    // carte, même lien que la mesure : relations citées par pays (et non plus nombre de rapports)
+    const mm = await OD.widgets.compute({ type: 'map', dataSelection: sel(), params: { ...none, attribute: 'containedRel', linked: { relationship: ['targets'], end: 'to' }, measure: m } }, { engine });
+    assert.deepEqual(Object.fromEntries(mm.groups.map((g) => [g.key, g.count])), Object.fromEntries(occ));
+    assert.ok([...occ].some(([c, v]) => v > frAll.groups.find((g) => g.key === c).count), 'au moins un pays ciblé plusieurs fois dans un même rapport');
+    assert.equal(mm.groups.reduce((t, g) => t + g.count, 0), total);
   });
 
   await check('suggestions triées par ordre alphabétique, recherche des marquages', async () => {
