@@ -223,7 +223,10 @@ Le widget Liste (et le tableau de résultats de l’explorateur) affiche **toute
 
 - Un clic sur un en-tête trie la liste (croissant, décroissant, puis ordre d’origine).
 - Les cases à cocher sélectionnent des entités (la case d’en-tête : toutes, y compris celles pas encore affichées).
-- **Ouvrir dans OpenCTI ↗** ouvre la page *Données → Entités* d’OpenCTI filtrée sur la sélection (`?filters=` avec la clé `ids`). On y retrouve les entités cochées et la barre d’actions d’OpenCTI pour les **modifications en masse** (libellés, marquages, statut, auteur, ajout à un conteneur, suppression…).
+- **Ouvrir dans OpenCTI ↗** ouvre la **page de liste du type** dans OpenCTI (ex. *Analyses → Rapports* pour des rapports), filtrée sur la sélection (`?filters=` avec la clé `ids`). On y retrouve les entités cochées et la barre d’actions **propre à ce type** pour les modifications en masse (statut, libellés, marquages, auteur, ajout à un conteneur, suppression…).
+  - Sélection de plusieurs types : un bouton par type (« Rapports (12) ↗ », « Modes opératoires (3) ↗ »…).
+  - Les types sans page dédiée (observables, etc.) sont regroupés sur *Données → Entités* (« Autres entités »).
+  - La correspondance type → page (`TYPE_PAGES` dans `js/table.js`) suit les routes d’OpenCTI 6.7.
 - Au-delà de 150 entités, la sélection est découpée en plusieurs liens (« OpenCTI 1–150 ↗ », « 151–300 ↗ »…) : chaque identifiant allonge l’URL, et un nginx par défaut refuse les requêtes de plus de 8 Ko.
 - Le bouton n’est actif qu’en mode instance.
 

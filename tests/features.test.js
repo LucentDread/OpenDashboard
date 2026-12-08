@@ -148,18 +148,32 @@ async function main() {
     assert.equal(g.reduce((n, x) => n + x.count, 0), all.length);
   });
 
-  await check('sélection → liens OpenCTI (Données → Entités) par lots', async () => {
-    const ids = Array.from({ length: 320 }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`);
+  await check('sélection → liens OpenCTI vers la page de chaque type, par lots', async () => {
+    const id = (i) => `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`;
     const app = { openctiUrl: (path) => `https://opencti.interne${path}` };
-    const links = OD.table.openctiLinks(app, ids);
+    const reports = Array.from({ length: 320 }, (_, i) => ({ id: id(i), entity_type: 'Report' }));
+    const links = OD.table.openctiLinks(app, reports);
     assert.deepEqual(links.map((l) => [l.from, l.to]), [[1, 150], [151, 300], [301, 320]]);
+    assert.ok(links.every((l) => l.type === 'Report' && l.count === 320));
     const u = new URL(links[0].url);
-    assert.equal(u.pathname, '/dashboard/data/entities');
+    assert.equal(u.pathname, '/dashboard/analyses/reports', 'onglet Rapports : actions en masse propres aux rapports');
     const f = JSON.parse(u.searchParams.get('filters'));
-    assert.deepEqual(f, { mode: 'and', filters: [{ key: 'ids', values: ids.slice(0, 150), operator: 'eq', mode: 'or' }], filterGroups: [] });
+    assert.deepEqual(f, { mode: 'and', filters: [{ key: 'ids', values: reports.slice(0, 150).map((x) => x.id), operator: 'eq', mode: 'or' }], filterGroups: [] });
     assert.ok(links.every((l) => l.url.length < 8000), 'URL sous la limite nginx par défaut');
+    // sélection mélangée : un lien par type ; types sans page dédiée regroupés sur Données → Entités
+    const mixed = [
+      { id: id(1), entity_type: 'Report' }, { id: id(2), entity_type: 'Intrusion-Set' }, { id: id(3), entity_type: 'Report' },
+      { id: id(4), entity_type: 'IPv4-Addr' }, { id: id(5), entity_type: 'Software' },
+    ];
+    const m = OD.table.openctiLinks(app, mixed);
+    assert.deepEqual(m.map((l) => [new URL(l.url).pathname, l.count]), [
+      ['/dashboard/analyses/reports', 2], ['/dashboard/threats/intrusion_sets', 1], ['/dashboard/data/entities', 2],
+    ]);
+    assert.equal(m[2].type, null);
+    // chaque page existe pour les types d'entités de l'application
+    assert.ok(Object.values(OD.table.TYPE_PAGES).every((p) => /^[a-z]+\/[a-z_]+$/.test(p)));
     // mode mock : pas de lien
-    assert.deepEqual(OD.table.openctiLinks({ openctiUrl: () => null }, ids), []);
+    assert.deepEqual(OD.table.openctiLinks({ openctiUrl: () => null }, reports), []);
   });
 
   await check('colonnes par défaut du widget Liste', async () => {

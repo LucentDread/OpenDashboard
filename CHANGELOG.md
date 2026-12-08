@@ -13,7 +13,7 @@
 - **Widget Liste** :
   - colonnes au choix et dans l’ordre voulu (éditeur du widget), tri par clic sur l’en-tête ;
   - toutes les entités de la requête, au lieu des seules lignes qui tenaient dans la hauteur du widget : les lignes sont ajoutées au fil du défilement. Même chose pour la Chronologie (60 entités au plus jusqu’ici) ;
-  - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page *Données → Entités* filtrée sur la sélection, pour les modifications en masse (par lots de 150).
+  - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
 ### Corrections
 - « Description contient … » ne trouvait rien sur une vraie instance : OpenCTI cherche `contains` dans le sous-champ `.keyword`, absent pour la description. Ces conditions passent désormais par l’opérateur plein texte `search`. Le mock reproduit ce comportement d’OpenCTI.
 

@@ -20,6 +20,7 @@
   // Taille d'un lot d'identifiants par lien : l'URL grossit d'environ 45 caractères par
   // entité, et un nginx par défaut refuse les lignes de requête de plus de 8 Ko.
   const BATCH = 150;
+  const cap = (x) => (x ? x.charAt(0).toUpperCase() + x.slice(1) : x);
 
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const nameOf = (n) => n.name || n.representative?.main || n.id;
@@ -75,14 +76,51 @@
     return states.get(key);
   }
 
-  /** Liens « Données → Entités » d'OpenCTI filtrés sur ces identifiants, par lots. */
-  function openctiLinks(app, ids) {
+  /**
+   * Page de liste OpenCTI 6.7 de chaque type : c'est là que les actions en masse propres au
+   * type sont proposées (statut, rapports…). Types absents → Données → Entités (générique).
+   */
+  const TYPE_PAGES = {
+    'Report': 'analyses/reports', 'Grouping': 'analyses/groupings', 'Note': 'analyses/notes',
+    'Malware-Analysis': 'analyses/malware_analyses',
+    'Case-Incident': 'cases/incidents', 'Case-Rfi': 'cases/rfis', 'Case-Rft': 'cases/rfts',
+    'Task': 'cases/tasks', 'Feedback': 'cases/feedbacks',
+    'Incident': 'events/incidents', 'Observed-Data': 'events/observed_data',
+    'Indicator': 'observations/indicators', 'Infrastructure': 'observations/infrastructures',
+    'Campaign': 'threats/campaigns', 'Intrusion-Set': 'threats/intrusion_sets',
+    'Threat-Actor-Group': 'threats/threat_actors_group', 'Threat-Actor-Individual': 'threats/threat_actors_individual',
+    'Channel': 'arsenal/channels', 'Malware': 'arsenal/malwares', 'Tool': 'arsenal/tools', 'Vulnerability': 'arsenal/vulnerabilities',
+    'Attack-Pattern': 'techniques/attack_patterns', 'Course-Of-Action': 'techniques/courses_of_action',
+    'Data-Component': 'techniques/data_components', 'Data-Source': 'techniques/data_sources', 'Narrative': 'techniques/narratives',
+    'Event': 'entities/events', 'Individual': 'entities/individuals', 'Organization': 'entities/organizations',
+    'Sector': 'entities/sectors', 'Security-Platform': 'entities/security_platforms', 'System': 'entities/systems',
+    'Administrative-Area': 'locations/administrative_areas', 'City': 'locations/cities', 'Country': 'locations/countries',
+    'Position': 'locations/positions', 'Region': 'locations/regions',
+  };
+  const GENERIC_PAGE = 'data/entities';
+
+  /**
+   * Liens vers les pages de liste OpenCTI filtrées sur ces entités : un groupe par page
+   * (type), découpé en lots de BATCH identifiants. → [{ url, type, page, count, from, to }]
+   * type = null pour la page générique (types sans page dédiée, mélangés).
+   */
+  function openctiLinks(app, items) {
+    const groups = new Map();
+    for (const it of items) {
+      const sub = it.entity_type && TYPE_PAGES[it.entity_type];
+      const key = sub ? it.entity_type : '';
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(it.id);
+    }
     const out = [];
-    for (let i = 0; i < ids.length; i += BATCH) {
-      const part = ids.slice(i, i + BATCH);
-      const filters = { mode: 'and', filters: [{ key: 'ids', values: part, operator: 'eq', mode: 'or' }], filterGroups: [] };
-      const url = app.openctiUrl(`/dashboard/data/entities?filters=${encodeURIComponent(JSON.stringify(filters))}`);
-      if (url) out.push({ url, from: i + 1, to: i + part.length });
+    for (const [type, ids] of groups) {
+      const page = type ? TYPE_PAGES[type] : GENERIC_PAGE;
+      for (let i = 0; i < ids.length; i += BATCH) {
+        const part = ids.slice(i, i + BATCH);
+        const filters = { mode: 'and', filters: [{ key: 'ids', values: part, operator: 'eq', mode: 'or' }], filterGroups: [] };
+        const url = app.openctiUrl(`/dashboard/${page}?filters=${encodeURIComponent(JSON.stringify(filters))}`);
+        if (url) out.push({ url, type: type || null, page, count: ids.length, from: i + 1, to: i + part.length });
+      }
     }
     return out;
   }
@@ -197,17 +235,23 @@
         `${items.length.toLocaleString('fr-FR')} entité${items.length > 1 ? 's' : ''}`,
         rendered < rows.length ? ` · ${rendered.toLocaleString('fr-FR')} affichée${rendered > 1 ? 's' : ''}` : '');
       if (!selectable || !n) { bar.replaceChildren(count); return; }
-      const ids = items.filter((x) => st.selected.has(x.id)).map((x) => x.id);
-      const links = openctiLinks(app, ids);
+      const links = openctiLinks(app, items.filter((x) => st.selected.has(x.id)));
+      const single = links.length === 1;
+      const label = (l) => {
+        const what = l.type ? cap(app.noun ? app.noun(l.type, l.count) : l.type) : 'Autres entités';
+        const range = l.count > BATCH ? ` ${l.from}–${l.to}` : '';
+        return single ? `Ouvrir dans OpenCTI ↗` : `${what}${range} (${(l.to - l.from + 1).toLocaleString('fr-FR')}) ↗`;
+      };
+      const tip = (l) => l.type
+        ? `Page « ${cap(app.noun ? app.noun(l.type) : l.type)} » d’OpenCTI filtrée sur la sélection : actions en masse propres à ce type (statut…)`
+        : 'Données → Entités dans OpenCTI (types sans page dédiée), filtrée sur la sélection';
       const actions = links.length
-        ? links.slice(0, 8).map((l) => h('a', { class: 'btn small primary', href: l.url, target: '_blank', rel: 'noopener',
-          title: 'Données → Entités dans OpenCTI, filtrée sur la sélection : cochez-y les lignes pour les modifier en masse' },
-        links.length > 1 ? `OpenCTI ${l.from}–${l.to} ↗` : 'Ouvrir dans OpenCTI ↗'))
+        ? links.slice(0, 8).map((l) => h('a', { class: 'btn small primary', href: l.url, target: '_blank', rel: 'noopener', title: tip(l) }, label(l)))
         : [h('button', { type: 'button', class: 'btn small', disabled: 'disabled', title: 'Disponible avec une instance OpenCTI (Réglages)' }, 'Ouvrir dans OpenCTI ↗')];
       bar.replaceChildren(...[count,
         h('span', { class: 'dtable-sel' }, `${n.toLocaleString('fr-FR')} sélectionnée${n > 1 ? 's' : ''}`),
         ...actions,
-        links.length > 8 ? h('span', { class: 'muted' }, `+ ${links.length - 8} lots`) : null,
+        links.length > 8 ? h('span', { class: 'muted' }, `+ ${links.length - 8} liens`) : null,
         h('button', { type: 'button', class: 'btn small ghost', onclick: () => { st.selected.clear(); wrap.replaceWith(render({ app, items, columns, stateKey, onOpen, selectable, emptyText })); } }, 'Effacer'),
       ].filter(Boolean));
     }
@@ -219,5 +263,5 @@
     return wrap;
   }
 
-  OD.table = { COLUMNS, COLUMN_KEYS, BATCH, defaultColumns, render, openctiLinks, _states: states };
+  OD.table = { COLUMNS, COLUMN_KEYS, BATCH, TYPE_PAGES, defaultColumns, render, openctiLinks, _states: states };
 })(typeof window !== 'undefined' ? window : globalThis);
