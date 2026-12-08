@@ -99,20 +99,21 @@
   }
 
   // ---------------------------------------------------------------------------
-  // Champs : [groupe nominal, genre] ; dates : participe accordé au sujet
+  // Champs : [groupe nominal, genre] ; dates : participe accordé au sujet.
+  // Mêmes termes que js/labels.js (libellés d'OpenCTI), mis en phrase.
   // ---------------------------------------------------------------------------
   const FIELDS = {
     name: ['le nom', 'm'], alias: ['un alias', 'm'], description: ['la description', 'f'],
-    confidence: ['le niveau de confiance', 'm'], primary_motivation: ['la motivation principale', 'f'],
-    report_types: ['le type de rapport', 'm'], x_mitre_id: ['l’identifiant MITRE', 'm'], malware_types: ['le type de malware', 'm'],
-    resource_level: ['le niveau de ressources', 'm'], tool_types: ['le type d’outil', 'm'], threat_actor_types: ['le type d’acteur', 'm'],
-    context: ['le contexte', 'm'], entity_type: ['le type', 'm'],
-    created: ['la date de création', 'f'], published: ['la date de publication', 'f'], created_at: ['la date d’ajout à la plateforme', 'f'],
-    modified: ['la date de modification', 'f'], updated_at: ['la date de mise à jour', 'f'],
-    first_seen: ['la date de première observation', 'f'], last_seen: ['la date de dernière observation', 'f'],
+    confidence: ['le niveau de confiance', 'm'], primary_motivation: ['la motivation première', 'f'],
+    report_types: ['le type de rapport', 'm'], x_mitre_id: ['l’identifiant MITRE', 'm'], malware_types: ['le type de code malveillant', 'm'],
+    resource_level: ['le niveau de ressource', 'm'], tool_types: ['le type d’outil', 'm'], threat_actor_types: ['le type d’acteur', 'm'],
+    context: ['le contexte', 'm'], entity_type: ['le type d’entité', 'm'],
+    created: ['la date de création originale', 'f'], published: ['la date de publication', 'f'], created_at: ['la date de création de la plate-forme', 'f'],
+    modified: ['la date de modification originale', 'f'], updated_at: ['la date de modification', 'f'],
+    first_seen: ['la première observation', 'f'], last_seen: ['la dernière observation', 'f'],
   };
   const DATE_PARTICIPLES = {
-    created: 'créé{s}', published: 'publié{s}', created_at: 'ajouté{s} à la plateforme', modified: 'modifié{s}', updated_at: 'mis{es} à jour',
+    created: 'créé{s}', published: 'publié{s}', created_at: 'créé{s} dans la plate-forme', modified: 'modifié{s}', updated_at: 'modifié{s} dans la plate-forme',
     first_seen: 'observé{s} pour la première fois', last_seen: 'observé{s} pour la dernière fois',
   };
   const DATE_KEYS = new Set(Object.keys(DATE_PARTICIPLES));

@@ -79,6 +79,13 @@
     current.widgets.forEach((w) => runWidget(w));
   }
 
+  // Clic sur une entité d'un widget : sa page dans OpenCTI (nouvel onglet), ou la fiche de Recherche en mode mock.
+  function openEntity(id) {
+    const link = app.openctiLink(id);
+    if (link) window.open(link, '_blank', 'noopener');
+    else OD.search.openEntity(id);
+  }
+
   function card(w) {
     const T = WG().TYPE[w.type] || { name: w.type };
     const menu = h('div', { class: 'addmenu' });
@@ -121,7 +128,7 @@
     const key = JSON.stringify([w.type, w.dataSelection, w.params, current.time, app.settings.mode, app.settings.url]);
     const draw = (data) => {
       const size = { w: Math.max(120, body.clientWidth - 28), h: Math.max(60, body.clientHeight - 24) };
-      try { body.replaceChildren(WG().render(w, data, size, { app, onEntity: (id) => OD.search.openEntity(id) })); }
+      try { body.replaceChildren(WG().render(w, data, size, { app, onEntity: openEntity })); }
       catch (e) { body.replaceChildren(h('div', { class: 'err-box' }, `Affichage impossible : ${e.message}`)); }
     };
     const observe = (data) => {

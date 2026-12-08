@@ -141,7 +141,7 @@
         description: 'Un exemple de chaque type de widget proposé par OpenCTI.',
         time: { field: 'auto', op: 'all' },
         widgets: [
-          W('p1', 'text', 'À propos', 4, 3, [], { text: '## Panorama de la menace\n\nCe tableau montre **chaque type de widget** d’OpenCTI, alimenté par des requêtes en profondeur.\n\n- passez en *mode mise en page* pour déplacer ou redimensionner\n- cliquez une entité pour ouvrir sa fiche' }),
+          W('p1', 'text', 'À propos', 4, 3, [], { text: '## Panorama de la menace\n\nCe tableau montre **chaque type de widget** d’OpenCTI, alimenté par des requêtes en profondeur.\n\n- passez en *mode mise en page* pour déplacer ou redimensionner\n- cliquez une entité pour ouvrir sa page dans OpenCTI (sa fiche en mode mock)' }),
           W('p2', 'number', 'Modes opératoires', 2, 3, [sel(IS)]),
           W('p3', 'number', 'Rapports', 2, 3, [sel(reports())], { dateField: 'published' }),
           W('p4', 'bookmark', 'Mes favoris', 4, 3, [sel({ type: 'Stix-Domain-Object' })]),

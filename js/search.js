@@ -9,10 +9,12 @@
   const OD = (root.OD = root.OD || {});
   let app, h, $;
   const st = {
-    q: '', type: null, sort: '_score', labels: [], markings: [], authors: [], since: '',
+    q: '', type: null, sort: '_score', labels: [], markings: [], authors: [], attrs: {}, since: '',
     items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
   };
-  const SORTS = [['_score', 'Pertinence'], ['created_at:desc', 'Ajout le plus récent'], ['created:desc', 'Création (récent → ancien)'], ['name:asc', 'Nom (A → Z)'], ['modified:desc', 'Modifié récemment']];
+  const L = (k) => OD.LABELS.label(k);
+  const SORTS = [['_score', 'Pertinence'], ['created_at:desc', `${L('created_at')} (récent → ancien)`], ['created:desc', `${L('created')} (récent → ancien)`],
+    ['name:asc', `${L('name')} (A → Z)`], ['modified:desc', `${L('modified')} (récent → ancien)`]];
 
   const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   function mark(text, q) {
@@ -36,6 +38,8 @@
     if (st.labels.length) conds.push({ label: st.labels });
     if (st.markings.length) conds.push({ marking: st.markings });
     if (st.authors.length) conds.push({ author: st.authors });
+    // Attributs à vocabulaire (motivation, types…) : valeurs proposées par l'instance
+    Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values }); });
     if (st.since) conds.push({ field: 'created', op: 'gte', value: `${st.since}T00:00:00.000Z` });
     if (!conds.length) return null;
     return app.engine.compileWhere({ all: conds }, app.engine.newCtx(), []);
@@ -141,7 +145,7 @@
     });
     const rels = [...groups.values()].sort((a, b) => b.list.length - a.list.length);
     const ent = (o) => h('button', { type: 'button', class: 'ent', onclick: () => openEntity(o.id, { push: true }) }, o.representative?.main || o.id, h('small', {}, o.entity_type));
-    const live = app.settings.mode === 'live' && app.settings.url;
+    const link = app.openctiLink(n.id);
     return h('div', { class: 'detail' },
       h('div', { class: 'd-head' },
         h('div', {}, h('span', { class: 'etype' }, n.entity_type), h('h3', {}, name)),
@@ -149,19 +153,20 @@
       h('div', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value))),
       n.description ? h('p', { class: 'd-desc' }, n.description) : null,
       h('dl', { class: 'd-fields' },
-        field('Alias', (n.aliases || n.x_opencti_aliases || []).join(', ')),
-        field('Auteur', n.createdBy?.name),
-        field('Publié le', n.published && app.fmtDate(n.published)),
-        field('Créé le', app.fmtDate(n.created || n.created_at)),
-        field('Confiance', n.confidence),
-        field('Types', [...(n.report_types || []), ...(n.malware_types || []), ...(n.tool_types || []), ...(n.threat_actor_types || [])].join(', ')),
-        field('Motivation', n.primary_motivation),
-        field('ID MITRE', n.x_mitre_id),
+        field(L('aliases'), (n.aliases || n.x_opencti_aliases || []).join(', ')),
+        field(L('createdBy'), n.createdBy?.name),
+        field(L('published'), n.published && app.fmtDate(n.published)),
+        field(L('created'), n.created && app.fmtDate(n.created)),
+        field(L('created_at'), n.created_at && app.fmtDate(n.created_at)),
+        field(L('confidence'), n.confidence),
+        ...['report_types', 'malware_types', 'tool_types', 'threat_actor_types'].map((k) => field(L(k), (n[k] || []).join(', '))),
+        field(L('primary_motivation'), n.primary_motivation),
+        field(L('x_mitre_id'), n.x_mitre_id),
         field('Identifiant', h('code', {}, n.standard_id || n.id))),
       h('div', { class: 'btn-row' },
         h('button', { type: 'button', class: 'btn small', onclick: () => app.exploreQuery({ type: 'Stix-Domain-Object', where: { relatedTo: ref } }) }, 'Entités liées dans l’explorateur'),
         h('button', { type: 'button', class: 'btn small', onclick: () => app.exploreQuery({ type: 'Report', where: { contains: ref } }) }, 'Rapports qui la contiennent'),
-        live ? h('a', { class: 'btn small ghost', href: `${app.settings.url.replace(/\/+$/, '')}/dashboard/id/${n.id}`, target: '_blank', rel: 'noopener' }, 'Ouvrir dans OpenCTI ↗') : null),
+        link ? h('a', { class: 'btn small ghost', href: link, target: '_blank', rel: 'noopener' }, 'Ouvrir dans OpenCTI ↗') : null),
       h('h4', {}, `Relations (${relCount})`),
       rels.length ? h('div', { class: 'd-rels' }, rels.map((g) => h('div', { class: 'd-rel' },
         h('div', { class: 'd-rel-h' }, g.out ? `${name} — ${g.type} → …` : `… — ${g.type} → ${name}`, h('b', {}, g.list.length)),
@@ -203,8 +208,25 @@
     $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
     $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
     $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
+    // Autres attributs : un filtre par champ à vocabulaire, valeurs lues dans OpenCTI (ou le mock)
+    const vocab = OD.LABELS.VOCAB_FIELDS;
+    const attrOptions = () => [['', 'Choisir…'], ...Object.keys(vocab).filter((k) => !(k in st.attrs)).map((k) => [k, L(k)])];
+    const renderAttrAdd = () => $('#s-attr-add').replaceChildren(...attrOptions().map(([v, l]) => h('option', { value: v }, l)));
+    const addAttr = (field) => {
+      st.attrs[field] = [];
+      const block = h('div', { class: 's-attr' },
+        h('div', { class: 's-attr-head' }, L(field), h('button', { type: 'button', 'aria-label': `Retirer le filtre ${L(field)}`, onclick: () => {
+          const had = st.attrs[field].length; delete st.attrs[field]; block.remove(); renderAttrAdd(); if (had) run();
+        } }, '✕')),
+        app.picker({ values: [], placeholder: `${L(field)}…`, preload: true, load: (q) => app.engine.suggest('vocabulary', { search: q, category: vocab[field] }), onChange: (v) => { st.attrs[field] = v; run(); } }));
+      $('#s-attrs').append(block);
+      renderAttrAdd();
+    };
+    renderAttrAdd();
+    $('#s-attr-add').addEventListener('change', (e) => { if (e.target.value) addAttr(e.target.value); });
     $('#s-reset').addEventListener('click', () => {
-      Object.assign(st, { q: '', type: null, labels: [], markings: [], authors: [], since: '' });
+      Object.assign(st, { q: '', type: null, labels: [], markings: [], authors: [], attrs: {}, since: '' });
+      $('#s-attrs').replaceChildren(); renderAttrAdd();
       $('#s-q').value = ''; $('#s-since').value = '';
       ['#s-labels', '#s-markings', '#s-authors'].forEach((s) => $(s).replaceChildren());
       $('#s-labels').append(pk('labels', 'label', 'Libellés…'));

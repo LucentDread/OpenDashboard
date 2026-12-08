@@ -1,5 +1,41 @@
 # Changements
 
+## 0.2.2 — 2026-12-08
+
+### Corrections
+- Erreur CORS alors que la page est servie par `tools/serve.js` : une URL d’instance enregistrée dans les Réglages (par exemple d’une version précédente) faisait appeler OpenCTI directement, sur une autre origine. Le relais se signale maintenant à la page, qui envoie toujours ses requêtes `/graphql` au relais, quelle que soit l’URL saisie. La barre du haut affiche « OpenCTI · relais … → … ».
+- Un appel bloqué par le navigateur affiche désormais les deux origines en cause (page et API) et la marche à suivre, au lieu d’un « Failed to fetch ».
+
+## 0.2.1 — 2026-12-08
+
+### Corrections
+- Graphiques temporels : les dates sont rangées par jour, semaine, mois, trimestre ou année **en heure locale**, comme les dates affichées et les bornes de la temporalité. Avant, le découpage se faisait en UTC : à Paris, une période « du 1er janvier au 31 mars » affichait une colonne de décembre en trop, et à l’ouest de Greenwich, une colonne d’avril. Une date proche de minuit pouvait aussi tomber dans le mauvais mois ou la mauvaise semaine.
+- Tests : ils passent dans n’importe quel fuseau horaire (vérifiés de UTC−11 à UTC+14). `npm test` exécute de nouveau toutes les suites.
+
+## 0.2.0 — 2026-12-08
+
+Validé sur une vraie instance OpenCTI 6.7.7.
+
+### Validation sur une vraie instance
+- `tools/opencti-local` : OpenCTI 6.7.7 en Docker, chargé avec le jeu de données du mock (`seed.js`).
+- `npm run test:live` : compare le mock et l'instance (données, requêtes d'exemple, widgets des tableaux par défaut, recherche, suggestions).
+
+### Tableaux de bord
+- Un clic sur une entité d’un widget ouvre sa page dans OpenCTI (nouvel onglet) en mode instance ; la fiche Recherche reste utilisée en mode mock.
+- `tools/serve.js` redirige `/dashboard/…` vers l’instance, pour que ces liens marchent avec une URL vide.
+- Le lien « Ouvrir dans OpenCTI » de la fiche marche aussi quand l’URL est vide (même serveur).
+
+### Recherche
+- Filtre sur tout attribut à vocabulaire (motivation, types de rapport, de malware, d’outil, d’acteur, niveau de ressource, contexte), avec les valeurs existantes lues dans l’instance.
+
+### Libellés
+- Un même champ porte le même nom partout (temporalité, widgets, explorateur, phrases, recherche, fiche) : celui de l’interface française d’OpenCTI 6.7.7 (ex. « Date de création originale » pour `created`, « Date de création de la plate-forme » pour `created_at`, « Motivation première »). Source unique : `js/labels.js`.
+- La fiche entité affiche séparément les deux dates de création au lieu de les confondre.
+
+### Corrections
+- Négation sur une liste d'identifiants (`containedIn` / `relatedTo` avec `negate`) : OpenCTI refusait la requête ou ignorait le filtre. Le moteur utilise maintenant la clé `id`.
+- Mock plus fidèle : même règle pour `ids`, représentation « [ID MITRE] nom » des techniques, `created` d'un rapport égal à sa publication, vocabulaires par défaut d'OpenCTI.
+
 ## 0.1.0 — 2026-12-07
 
 Premier POC utilisable.

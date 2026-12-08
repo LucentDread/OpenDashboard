@@ -14,6 +14,8 @@
 (function (root) {
   'use strict';
   const OD = (root.OD = root.OD || {});
+  if (!OD.LABELS && typeof require === 'function') require('./labels.js');
+  const L = (k) => OD.LABELS.label(k);
 
   const UNITS = { minutes: ['minute', 'minutes'], hours: ['heure', 'heures'], days: ['jour', 'jours'], weeks: ['semaine', 'semaines'], months: ['mois', 'mois'], years: ['an', 'ans'] };
   const OPS = {
@@ -24,15 +26,8 @@
     lt: 'Avant (inférieur à)',
     on: 'Le (date précise)',
   };
-  const FIELDS = {
-    created_at: 'Création dans la plateforme',
-    created: 'Création originale (STIX)',
-    published: 'Publication',
-    updated_at: 'Mise à jour dans la plateforme',
-    modified: 'Modification originale (STIX)',
-    first_seen: 'Première observation',
-    last_seen: 'Dernière observation',
-  };
+  // Libellés des dates : js/labels.js (mêmes noms que dans OpenCTI)
+  const FIELDS = Object.fromEntries(OD.LABELS.DATE_FIELDS.map((k) => [k, L(k)]));
   const PRESETS = [[15, 'minutes'], [1, 'hours'], [24, 'hours'], [7, 'days'], [30, 'days'], [90, 'days'], [6, 'months'], [1, 'years']];
   const ALL = { field: 'auto', op: 'all' };
 

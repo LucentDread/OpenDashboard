@@ -38,13 +38,13 @@ check('période précédente', () => {
   assert.ok(p.end < r.start && Math.abs((p.end - p.start) - (now - r.start)) < 5);
 });
 check('résumés en français', () => {
-  assert.equal(T.describe({ field: 'published', op: 'last', n: 7, unit: 'days' }), 'Publication · 7 derniers jours');
-  assert.equal(T.describe({ field: 'created_at', op: 'last', n: 24, unit: 'hours' }), 'Création dans la plateforme · 24 dernières heures');
-  assert.equal(T.describe({ field: 'created', op: 'last', n: 1, unit: 'months' }), 'Création originale (STIX) · dernier mois');
+  assert.equal(T.describe({ field: 'published', op: 'last', n: 7, unit: 'days' }), 'Date de publication · 7 derniers jours');
+  assert.equal(T.describe({ field: 'created_at', op: 'last', n: 24, unit: 'hours' }), 'Date de création de la plate-forme · 24 dernières heures');
+  assert.equal(T.describe({ field: 'created', op: 'last', n: 1, unit: 'months' }), 'Date de création originale · dernier mois');
   assert.equal(T.describe({ field: 'auto', op: 'gt', from: { mode: 'abs', date: '2026-01-01' } }, { fieldLabel: 'Date' }), 'Date · après 1er janv. 2026');
-  assert.equal(T.describe({ field: 'created', op: 'lt', to: { mode: 'rel', n: 3, unit: 'months' } }), 'Création originale (STIX) · avant il y a 3 mois');
-  assert.equal(T.describe({ field: 'created', op: 'between', from: { mode: 'rel', n: 2, unit: 'hours' }, to: { mode: 'rel', n: 0, unit: 'days' } }), 'Création originale (STIX) · d’il y a 2 heures à maintenant');
-  assert.equal(T.describe({ field: 'created', op: 'on', from: { mode: 'abs', date: '2026-03-12' } }), 'Création originale (STIX) · le 12 mars 2026');
+  assert.equal(T.describe({ field: 'created', op: 'lt', to: { mode: 'rel', n: 3, unit: 'months' } }), 'Date de création originale · avant il y a 3 mois');
+  assert.equal(T.describe({ field: 'created', op: 'between', from: { mode: 'rel', n: 2, unit: 'hours' }, to: { mode: 'rel', n: 0, unit: 'days' } }), 'Date de création originale · d’il y a 2 heures à maintenant');
+  assert.equal(T.describe({ field: 'created', op: 'on', from: { mode: 'abs', date: '2026-03-12' } }), 'Date de création originale · le 12 mars 2026');
 });
 check('migration des anciennes périodes', () => {
   assert.deepEqual(T.migrate({ preset: '30d' }), { field: 'auto', op: 'last', n: 30, unit: 'days' });

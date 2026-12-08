@@ -42,6 +42,11 @@ const server = http.createServer((req, res) => {
     up.on('error', (e) => { res.writeHead(502, { 'Content-Type': 'text/plain; charset=utf-8' }); res.end(`Relais vers ${target} impossible : ${e.message}`); });
     return req.pipe(up);
   }
+  // Liens « ouvrir dans OpenCTI » (/dashboard/id/<id>) : redirection vers l'interface de l'instance.
+  if (target && /^\/dashboard(\/|$)/.test(req.url)) {
+    res.writeHead(302, { Location: new URL(req.url, target).href });
+    return res.end();
+  }
   const rel = decodeURIComponent(new URL(req.url, 'http://x').pathname);
   if (rel === '/config.js' && target) {
     // Signale à la page qu'elle passe par ce relais : elle appellera toujours /graphql ici,
