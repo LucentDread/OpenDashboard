@@ -7,6 +7,8 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **Compter les liens** (Nombre, répartitions, barres, courbes, aires, carte de chaleur) : option « Compter : leurs liens ». Chaque résultat compte pour le nombre d’entités qui lui sont liées, par une relation, par les conteneurs qui le citent ou par son contenu. Exemple : nombre de fois où un logiciel est lié à une vulnérabilité par `has`, au total, par éditeur ou par mois.
+- **Observables** dans le constructeur de requêtes : logiciels, IPv4/IPv6, domaines, URL, fichiers, artefacts… (« Tous observables », « Toutes entités et observables »). Champs valeur, score, éditeur, version et CPE ; répartition par éditeur et par score. « Ouvrir dans OpenCTI » ouvre *Observations → Observables*. Le mock contient des logiciels liés à des CVE, des IP et des domaines.
 - **Répartitions par conteneur et par entité contenue** (barres, anneau, liste de répartition…) : « conteneur qui les cite » et « entité contenue », en plus des relations. **Compter par** un attribut de l’entité liée (statut, libellé, marquage, auteur, type…). Exemples : nombre de rapports d’un statut qui citent chaque malware ; malwares par statut des rapports qui les citent.
 - **Plusieurs termes** pour les recherches textuelles du constructeur (nom, alias, description, contenu principal…) : un terme par ligne, « au moins un » ou « tous les termes » (`"mode": "and"`), « aucun » pour les exclusions.
 - **Copier / coller les valeurs** des champs à bulles : bouton ⧉ (une valeur par ligne) ; coller plusieurs lignes ajoute une bulle par valeur.

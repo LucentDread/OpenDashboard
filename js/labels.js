@@ -41,6 +41,13 @@
     objectMarking: 'Marquages',
     status: 'Statut',
     content: 'Contenu principal',
+    // Observables
+    value: 'Valeur',
+    observable_value: 'Valeur de l’observable',
+    x_opencti_score: 'Score',
+    vendor: 'Éditeur',
+    version: 'Version',
+    cpe: 'CPE',
   };
 
   // Champs à valeurs prises dans un vocabulaire OpenCTI → catégorie de vocabulaire

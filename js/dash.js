@@ -727,6 +727,49 @@
       h('p', { class: 'muted', style: 'margin:0' }, help));
   }
 
+  /**
+   * « Compter » (Nombre, répartitions, séries temporelles) : les résultats eux-mêmes, ou leurs liens.
+   * Avec les liens, chaque résultat pèse le nombre d'entités distinctes qui lui sont liées
+   * (par une relation, par les conteneurs qui le citent, ou par ce qu'il contient).
+   */
+  function measureEditor(w) {
+    const p = w.params;
+    const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
+    const S = app.noun(src);
+    const kind = p.measure && p.measure.kind === 'links' ? 'links' : 'items';
+    const head = h('label', { class: 'field' }, h('span', {}, 'Compter'),
+      app.sel([['items', `les résultats (${S})`], ['links', 'leurs liens (relations, conteneurs, contenu)…']], kind, (v) => {
+        p.measure = v === 'links' ? { kind: 'links', via: 'related', direction: 'out', relationship: [], targetType: '' } : undefined; renderEditor();
+      }, { 'aria-label': 'Compter' }));
+    if (kind !== 'links') return head;
+    const m = p.measure;
+    const via = m.via || 'related';
+    const parts = [app.sel([['related', 'relations'], ['container', 'conteneurs qui les citent'], ['contained', 'entités qu’ils contiennent']], via, (v) => { m.via = v; m.targetType = ''; m.relationship = []; renderEditor(); }, { 'aria-label': 'Type de lien' })];
+    const label = (t) => app.TYPES.find(([v]) => v === t)?.[1] || t;
+    if (via === 'related') {
+      const { out, in: inn } = OD.types.possibleRelations(app.relMap().mapping, src, m.targetType || 'Stix-Core-Object');
+      const rels = m.direction === 'in' ? inn : m.direction === 'both' ? [...new Set([...out, ...inn])].sort() : out;
+      const cur = (m.relationship || [])[0] || '';
+      const relOpts = [['', 'toute relation'], ...rels.map((x) => [x, x])];
+      if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (hors schéma)`]);
+      parts.push(
+        app.sel([['out', `${app.noun(src, 1)} → entité liée`], ['in', `entité liée → ${app.noun(src, 1)}`], ['both', 'peu importe le sens']], m.direction || 'out', (v) => { m.direction = v; renderEditor(); }, { 'aria-label': 'Sens' }),
+        app.sel(relOpts, cur, (v) => { m.relationship = v ? [v] : []; renderEditor(); }, { 'aria-label': 'Relation', class: 'rel-select' }),
+        app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Stix-Core-Object'].includes(t))], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité liée' }));
+    } else if (via === 'container') {
+      const containers = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task'];
+      parts.push(app.sel([['', 'tout conteneur'], ...containers.map((t) => [t, label(t)])], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de conteneur' }));
+    } else {
+      parts.push(app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Container'].includes(t))], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité contenue' }));
+    }
+    const what = m.targetType ? app.noun(m.targetType) : via === 'container' ? 'conteneurs' : 'entités';
+    const rel = via === 'related' && (m.relationship || [])[0] ? ` par « ${m.relationship[0]} »` : '';
+    const help = via === 'related'
+      ? `Chaque résultat compte pour le nombre de ${what} distincts qui lui sont liés${rel} (0 s’il n’en a aucun). Ex. : Logiciels (observable) → a → Vulnérabilités = nombre de liens logiciel–vulnérabilité.`
+      : via === 'container' ? `Chaque résultat compte pour le nombre de ${what} qui le citent.` : `Chaque résultat (conteneur) compte pour le nombre de ${what} qu’il contient.`;
+    return h('div', { class: 'field' }, head, h('div', { class: 'rel-edit' }, parts), h('p', { class: 'muted', style: 'margin:0' }, help));
+  }
+
   function paramsSection(w, T) {
     const p = w.params;
     const fieldWrap = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
@@ -779,6 +822,7 @@
           h('input', { type: 'checkbox', checked: (p.attributes || []).includes(k), onchange: (e) => { p.attributes = e.target.checked ? [...(p.attributes || []), k] : (p.attributes || []).filter((x) => x !== k); } }), l)))));
     }
     if (w.type === 'list') parts.push(columnsEditor(w));
+    if (['number', 'distribution', 'timeseries'].includes(T.cat)) parts.push(measureEditor(w));
     if (T.cat === 'number') parts.push(h('p', { class: 'muted' }, 'Avec une temporalité qui a un début (ex. 7 derniers jours), le nombre est comparé à la période précédente de même durée.'));
     return parts.length ? h('div', { class: 'params' }, parts) : null;
   }

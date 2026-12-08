@@ -72,6 +72,32 @@ async function main() {
     assert.ok(dist.length && dist.every((d) => typeof d.key === 'string' && d.count > 0 && d.count <= items.length));
   });
 
+  await check('compter les liens : logiciels (observables) → a → vulnérabilités', async () => {
+    const sw = { type: 'Software' };
+    const m = { kind: 'links', via: 'related', relationship: ['has'], direction: 'out', targetType: 'Vulnerability' };
+    const none = { time: { mode: 'none' } };
+    const all = (await engine.run(sw)).items;
+    const n = await OD.widgets.compute({ type: 'number', dataSelection: [{ query: sw }], params: { ...none, measure: m } }, { engine });
+    assert.equal(n.count, 7);
+    assert.equal(n.results, all.length);
+    // logiciels ayant au moins une vulnérabilité : 6 (OpenSSL n'en a pas)
+    const counts = await engine.linkCounts(all.map((x) => x.id), { relationship: ['has'], targetTypes: ['Vulnerability'] });
+    assert.equal([...counts.values()].filter((v) => v > 0).length, 6);
+    // répartition par éditeur, pondérée par les liens
+    const d = await OD.widgets.compute({ type: 'distribution-list', dataSelection: [{ query: sw }], params: { ...none, attribute: 'vendor', measure: m } }, { engine });
+    assert.equal(d.groups.reduce((s, g) => s + g.count, 0), 7);
+    assert.equal(d.total, 7);
+    assert.deepEqual(Object.fromEntries(d.groups.map((g) => [g.key, g.count])), { Apache: 2, VMware: 2, Citrix: 1, Progress: 1, 'Palo Alto Networks': 1 });
+    // une barre par vulnérabilité : nombre de liens (et non de logiciels) — ici identiques
+    const v = await OD.widgets.compute({ type: 'distribution-list', dataSelection: [{ query: sw }], params: { ...none, attribute: 'related', related: { relationship: ['has'], direction: 'out', targetType: 'Vulnerability' }, measure: m } }, { engine });
+    assert.equal(v.groups.find((g) => g.key === 'CVE-2021-44228').count, 3);
+    // série temporelle : la somme des barres = nombre de liens
+    const ts = await OD.widgets.compute({ type: 'vertical-bar', dataSelection: [{ label: 'S', query: sw }], params: { ...none, dateField: 'created_at', interval: 'year', measure: m } }, { engine });
+    assert.equal(ts.series[0].values.reduce((s, x) => s + x, 0), 7);
+    // sans mesure : on compte les logiciels
+    assert.equal((await OD.widgets.compute({ type: 'number', dataSelection: [{ query: sw }], params: none }, { engine })).count, all.length);
+  });
+
   await check('chaque pays du mock existe sur le fond de carte', async () => {
     const { items } = await engine.run({ type: 'Country' });
     const a3 = new Set(OD.world.countries.map((c) => c.a3));
@@ -197,13 +223,14 @@ async function main() {
     // sélection mélangée : un lien par type ; types sans page dédiée regroupés sur Données → Entités
     const mixed = [
       { id: id(1), entity_type: 'Report' }, { id: id(2), entity_type: 'Intrusion-Set' }, { id: id(3), entity_type: 'Report' },
-      { id: id(4), entity_type: 'IPv4-Addr' }, { id: id(5), entity_type: 'Software' },
+      { id: id(4), entity_type: 'IPv4-Addr' }, { id: id(5), entity_type: 'Software' }, { id: id(6), entity_type: 'Language' },
     ];
     const m = OD.table.openctiLinks(app, mixed);
     assert.deepEqual(m.map((l) => [new URL(l.url).pathname, l.count]), [
-      ['/dashboard/analyses/reports', 2], ['/dashboard/threats/intrusion_sets', 1], ['/dashboard/data/entities', 2],
+      ['/dashboard/analyses/reports', 2], ['/dashboard/threats/intrusion_sets', 1], ['/dashboard/observations/observables', 2], ['/dashboard/data/entities', 1],
     ]);
-    assert.equal(m[2].type, null);
+    assert.equal(m[2].type, null, 'observables de types différents : page commune');
+    assert.equal(m[3].type, null);
     // chaque page existe pour les types d'entités de l'application
     assert.ok(Object.values(OD.table.TYPE_PAGES).every((p) => /^[a-z]+\/[a-z_]+$/.test(p)));
     // mode mock : pas de lien

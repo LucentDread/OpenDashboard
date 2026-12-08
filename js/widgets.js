@@ -88,23 +88,48 @@
   const LINK_VIAS = ['container', 'contained'];
   const isLinked = (attr) => attr === 'related' || LINK_VIAS.includes(attr);
 
-  async function distribution(engine, items, p, w) {
+  /**
+   * Mesure du widget : p.measure = { kind: 'links', via, relationship, direction, targetType }
+   * → chaque résultat pèse son nombre de liens (relations, conteneurs ou contenu) ; sinon 1.
+   */
+  const countsLinks = (p) => !!(p.measure && p.measure.kind === 'links');
+  async function weightsFor(engine, items, p) {
+    if (!countsLinks(p)) return null;
+    const m = p.measure;
+    return engine.linkCounts(items.map((n) => n.id), {
+      via: m.via || 'related', relationship: asList(m.relationship), direction: m.direction || 'out', targetTypes: m.targetType ? [m.targetType] : [],
+    });
+  }
+  const total = (items, wts) => (wts ? items.reduce((n, x) => n + (wts.get(x.id) || 0), 0) : items.length);
+
+  /** La mesure porte-t-elle sur le même lien que la dimension de répartition ? (alors on compte les liens eux-mêmes) */
+  function sameLink(p, attr) {
+    const m = p.measure;
+    if (!countsLinks(p) || (m.via || 'related') !== attr) return false;
+    const lt = attr === 'related' ? p.related?.targetType : p.linked?.targetType;
+    if ((m.targetType || '') !== (lt || '')) return false;
+    if (attr !== 'related') return true;
+    return (m.direction || 'out') === (p.related?.direction || 'out') && asList(m.relationship).join() === asList(p.related?.relationship).join();
+  }
+
+  async function distribution(engine, items, p, w, wts = null) {
     let attr = p.attribute || 'entity_type';
+    if (wts && w.type !== 'map' && sameLink(p, attr)) wts = 'pairs';
     if (w.type === 'map' && !['related', 'self'].includes(attr)) attr = 'related';
-    if (attr === 'self') return items.map((n) => ({ key: n.name || n.representative?.main, id: n.id, entity: n, count: 1 }));
+    if (attr === 'self') return items.map((n) => ({ key: n.name || n.representative?.main, id: n.id, entity: n, count: wts ? wts.get(n.id) || 0 : 1 })).filter((x) => x.count > 0);
     if (attr === 'related') {
       const r = p.related || {};
       const targetType = w.type === 'map' ? 'Country' : r.targetType;
       return engine.linkedDistribution(items.map((n) => n.id), {
         via: 'related', relationship: asList(r.relationship), direction: r.direction || 'out', targetTypes: targetType ? [targetType] : [],
-        attribute: w.type === 'map' ? 'entity' : p.linkedAttribute || 'entity',
+        attribute: w.type === 'map' ? 'entity' : p.linkedAttribute || 'entity', weights: wts,
       });
     }
     if (LINK_VIAS.includes(attr)) {
       const l = p.linked || {};
-      return engine.linkedDistribution(items.map((n) => n.id), { via: attr, targetTypes: asList(l.targetType), attribute: p.linkedAttribute || 'entity' });
+      return engine.linkedDistribution(items.map((n) => n.id), { via: attr, targetTypes: asList(l.targetType), attribute: p.linkedAttribute || 'entity', weights: wts });
     }
-    return OD.agg.groupBy(items, attr);
+    return OD.agg.groupBy(items, attr, wts ? (n) => wts.get(n.id) || 0 : null);
   }
 
   /** Champ de date filtré : celui de la temporalité, ou la date de référence du widget (« auto »). */
@@ -134,7 +159,9 @@
     let data;
     if (T.cat === 'number') {
       const [cur, prev] = await Promise.all([run(sels[0].query), range && range.start ? run(sels[0].query, OD.time.previous(range, now)) : null]);
-      data = { count: cur.items.length, prev: prev ? prev.items.length : null, items: cur.items };
+      const [wc, wp] = await Promise.all([weightsFor(engine, cur.items, p), prev ? weightsFor(engine, prev.items, p) : null]);
+      if (wc) stats.requests += 1 + (wp ? 1 : 0);
+      data = { count: total(cur.items, wc), prev: prev ? total(prev.items, wp) : null, items: cur.items, links: !!wc, results: cur.items.length };
     } else if (T.cat === 'list') {
       const res = await run(sels[0].query);
       const items = res.items.slice().sort((a, b) => String(b[field] || b.created_at || '').localeCompare(String(a[field] || a.created_at || '')));
@@ -151,11 +178,16 @@
       data = { entity: res.items[0] || null, count: res.items.length };
     } else if (T.cat === 'timeseries') {
       const results = await Promise.all(sels.map((s) => run(s.query)));
-      const ts = OD.agg.timeSeries(results.map((r) => r.items), field, p.interval || 'month', field === tField ? range : null);
+      const wts = countsLinks(p) ? await Promise.all(results.map((r) => weightsFor(engine, r.items, p))) : null;
+      if (wts) stats.requests += wts.length;
+      const ts = OD.agg.timeSeries(results.map((r) => r.items), field, p.interval || 'month', field === tField ? range : null,
+        wts ? wts.map((m) => (n) => m.get(n.id) || 0) : null);
       data = { keys: ts.keys, series: ts.values.map((values, i) => ({ label: sels[i].label || `Série ${i + 1}`, values })) };
     } else if (T.cat === 'distribution') {
       const results = await Promise.all(sels.map((s) => run(s.query)));
-      const groups = await Promise.all(results.map((r) => distribution(engine, r.items, p, w)));
+      const wts = countsLinks(p) ? await Promise.all(results.map((r) => weightsFor(engine, r.items, p))) : results.map(() => null);
+      if (countsLinks(p)) stats.requests += wts.length;
+      const groups = await Promise.all(results.map((r, i) => distribution(engine, r.items, p, w, wts[i])));
       stats.requests += isLinked(p.attribute) || w.type === 'map' ? 1 : 0;
       const cut = groups.reduce((n, g) => n + (g.truncated || 0), 0);
       if (cut) stats.warning = `${cut} entité(s) citée(s) dans plus de conteneurs que la limite lue (${engine.options.objectsPerContainer}) : comptes partiels`;
@@ -165,7 +197,7 @@
         const keys = [...order.keys()].sort((a, b) => order.get(b) - order.get(a) || a.localeCompare(b));
         data = { keys, series: groups.map((g, i) => { const m = new Map(g.map((x) => [x.key, x.count])); return { label: sels[i].label || `Série ${i + 1}`, values: keys.map((k) => m.get(k) || 0) }; }) };
       } else {
-        data = { groups: groups[0], total: results[0].items.length };
+        data = { groups: groups[0], total: total(results[0].items, wts[0]), links: !!wts[0] };
       }
     }
     stats.ms = Math.round(performance.now() - t0);
@@ -226,7 +258,7 @@
         const delta = data.prev === null || data.prev === undefined ? null : data.count - data.prev;
         return h('div', { class: 'num' },
           h('div', { class: 'big' }, fmt(data.count)),
-          h('div', { class: 'big-sub' }, app.noun(t, data.count)),
+          h('div', { class: 'big-sub' }, data.links ? `lien${data.count > 1 ? 's' : ''} (${fmt(data.results)} ${app.noun(t, data.results)})` : app.noun(t, data.count)),
           delta === null ? null : h('div', { class: `delta ${delta > 0 ? 'up' : delta < 0 ? 'down' : ''}` },
             `${delta > 0 ? '▲ +' : delta < 0 ? '▼ ' : '= '}${fmt(delta)}`, h('span', {}, ' vs période précédente')),
           data.items.length && size.h > 90 ? h('div', { class: 'big-names' }, data.items.slice(0, 5).map(name).join(' · ') + (data.items.length > 5 ? ' …' : '')) : null);

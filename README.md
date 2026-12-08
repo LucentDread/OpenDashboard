@@ -257,6 +257,15 @@ Pour une entité liée, **Compter par** choisit :
 
 Un résultat lié à plusieurs entités de valeurs différentes compte pour chacune. Les résultats sans entité liée n’apparaissent pas. Le nombre de conteneurs lus par entité est limité à 500 : au-delà, le widget signale « ⚠ comptes partiels ».
 
+**Compter** (Nombre, répartitions, séries temporelles) choisit ce qui est compté :
+
+- **les résultats** (par défaut) : chaque entité de la requête compte pour 1 ;
+- **leurs liens** : chaque résultat compte pour le nombre d’entités distinctes qui lui sont liées, *par une relation* (sens, type de relation, type de l’entité liée), *par les conteneurs qui le citent*, ou *par ce qu’il contient*. Un résultat sans lien compte 0.
+
+Exemple : requête « logiciels (observable) », Compter « leurs liens : relations, logiciel → entité liée, `has`, Vulnérabilités ». Le widget Nombre affiche le nombre de liens logiciel–vulnérabilité de la plateforme, et la répartition par éditeur affiche ces liens par éditeur. En barres verticales, il affiche ces liens par mois de création du logiciel. Quand la répartition porte sur le même lien que la mesure (une barre par vulnérabilité), chaque lien n’est compté qu’une fois.
+
+Les **observables** (logiciels, IPv4, domaines, URL, fichiers…) se requêtent comme les autres entités : types « … (observable) », « Tous observables », « Toutes entités et observables ». Champs : valeur, score, éditeur, version, CPE.
+
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
 
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
@@ -269,7 +278,7 @@ Le widget Liste (et le tableau de résultats de l’explorateur) affiche **toute
 - Les cases à cocher sélectionnent des entités (la case d’en-tête : toutes, y compris celles pas encore affichées).
 - **Ouvrir dans OpenCTI ↗** ouvre la **page de liste du type** dans OpenCTI (ex. *Analyses → Rapports* pour des rapports), filtrée sur la sélection (`?filters=` avec la clé `internal_id`). On y retrouve les entités cochées et la barre d’actions **propre à ce type** pour les modifications en masse (statut, libellés, marquages, auteur, ajout à un conteneur, suppression…).
   - Sélection de plusieurs types : un bouton par type (« Rapports (12) ↗ », « Modes opératoires (3) ↗ »…).
-  - Les types sans page dédiée (observables, etc.) sont regroupés sur *Données → Entités* (« Autres entités »).
+  - Les observables ouvrent *Observations → Observables* (les artefacts : *Observations → Artefacts*). Les types sans page dédiée sont regroupés sur *Données → Entités* (« Autres entités »).
   - La correspondance type → page (`TYPE_PAGES` dans `js/table.js`) suit les routes d’OpenCTI 6.7.
   - Le filtre utilise la clé `internal_id` et non `ids`. Avec `ids`, la page n’affiche bien que la sélection, mais quand on coche « tout sélectionner », OpenCTI retire cette clé du filtre de la tâche en masse. La tâche porte alors sur **toutes** les entités du type.
   - Avant de lancer une action en masse, vérifiez le nombre d’entités et les filtres dans la fenêtre de confirmation d’OpenCTI.

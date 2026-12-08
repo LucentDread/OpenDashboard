@@ -130,7 +130,8 @@ async function main() {
     const byId = Object.fromEntries(data.entities.map((e) => [e.id, e]));
     data.relationships.forEach((r) => {
       const k = `${byId[r.fromId].entity_type}_${byId[r.toId].entity_type}`;
-      assert.ok((mapping[k] || []).includes(r.relationship_type), `relation hors schéma dans le mock : ${k} ${r.relationship_type}`);
+      // related-to est toujours permis par OpenCTI et absent de la table
+      assert.ok(r.relationship_type === 'related-to' || (mapping[k] || []).includes(r.relationship_type), `relation hors schéma dans le mock : ${k} ${r.relationship_type}`);
     });
     console.log('ok   table des relations (instance = embarquée, mock conforme)');
 

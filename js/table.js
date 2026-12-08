@@ -98,6 +98,9 @@
     'Administrative-Area': 'locations/administrative_areas', 'City': 'locations/cities', 'Country': 'locations/countries',
     'Position': 'locations/positions', 'Region': 'locations/regions',
   };
+  // Observables : une seule page de liste, filtrable (Observations → Observables).
+  for (const t of ['Software', 'IPv4-Addr', 'IPv6-Addr', 'Domain-Name', 'Hostname', 'Url', 'StixFile', 'Email-Addr', 'Email-Message', 'Autonomous-System', 'Mac-Addr', 'Windows-Registry-Key', 'Directory', 'Process', 'Network-Traffic', 'User-Account', 'User-Agent', 'Mutex', 'X509-Certificate', 'Cryptocurrency-Wallet', 'Cryptographic-Key', 'Bank-Account', 'Credential', 'Payment-Card', 'Phone-Number', 'Text', 'Tracking-Number', 'Media-Content', 'Persona']) TYPE_PAGES[t] = 'observations/observables';
+  TYPE_PAGES.Artifact = 'observations/artifacts';
   const GENERIC_PAGE = 'data/entities';
 
   /**
@@ -106,16 +109,17 @@
    * type = null pour la page générique (types sans page dédiée, mélangés).
    */
   function openctiLinks(app, items) {
-    const groups = new Map();
+    // Un lien par page de liste (les observables de tous types partagent la leur).
+    const groups = new Map(); // page → { ids, types }
     for (const it of items) {
-      const sub = it.entity_type && TYPE_PAGES[it.entity_type];
-      const key = sub ? it.entity_type : '';
-      if (!groups.has(key)) groups.set(key, []);
-      groups.get(key).push(it.id);
+      const page = (it.entity_type && TYPE_PAGES[it.entity_type]) || GENERIC_PAGE;
+      if (!groups.has(page)) groups.set(page, { ids: [], types: new Set() });
+      groups.get(page).ids.push(it.id);
+      groups.get(page).types.add(it.entity_type);
     }
     const out = [];
-    for (const [type, ids] of groups) {
-      const page = type ? TYPE_PAGES[type] : GENERIC_PAGE;
+    for (const [page, { ids, types }] of groups) {
+      const type = page !== GENERIC_PAGE && types.size === 1 ? [...types][0] : null;
       for (let i = 0; i < ids.length; i += BATCH) {
         const part = ids.slice(i, i + BATCH);
         // Clé internal_id, PAS ids : la page de liste affiche bien un filtre ids, mais la barre
@@ -244,13 +248,14 @@
       const links = openctiLinks(app, items.filter((x) => st.selected.has(x.id)));
       const single = links.length === 1;
       const label = (l) => {
-        const what = l.type ? cap(app.noun ? app.noun(l.type, l.count) : l.type) : 'Autres entités';
+        const what = l.type ? cap(app.noun ? app.noun(l.type, l.count) : l.type) : l.page === 'observations/observables' ? 'Observables' : 'Autres entités';
         const range = l.count > BATCH ? ` ${l.from}–${l.to}` : '';
         return single ? `Ouvrir dans OpenCTI ↗` : `${what}${range} (${(l.to - l.from + 1).toLocaleString('fr-FR')}) ↗`;
       };
       const tip = (l) => l.type
         ? `Page « ${cap(app.noun ? app.noun(l.type) : l.type)} » d’OpenCTI filtrée sur la sélection : actions en masse propres à ce type (statut…)`
-        : 'Données → Entités dans OpenCTI (types sans page dédiée), filtrée sur la sélection';
+        : l.page === 'observations/observables' ? 'Observations → Observables dans OpenCTI, filtrée sur la sélection'
+          : 'Données → Entités dans OpenCTI (types sans page dédiée), filtrée sur la sélection';
       const actions = links.length
         ? links.slice(0, 8).map((l) => h('a', { class: 'btn small primary', href: l.url, target: '_blank', rel: 'noopener', title: tip(l) }, label(l)))
         : [h('button', { type: 'button', class: 'btn small', disabled: 'disabled', title: 'Disponible avec une instance OpenCTI (Réglages)' }, 'Ouvrir dans OpenCTI ↗')];

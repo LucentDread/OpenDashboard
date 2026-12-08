@@ -153,6 +153,10 @@
     objectLabel { id value color }
     objectMarking { id definition x_opencti_color }
     ... on StixDomainObject { created modified confidence status { id template { id name color } } }
+    ... on StixCoreObject {
+      ... on StixCyberObservable { observable_value x_opencti_score x_opencti_description }
+      ... on Software { software_name: name version vendor cpe }
+    }
     ... on Report { name description published report_types }
     ... on Grouping { name description context }
     ... on IntrusionSet { name description aliases first_seen last_seen primary_motivation resource_level }
@@ -337,8 +341,10 @@
   const SDOS = ['Attack-Pattern', 'Campaign', 'Course-Of-Action', 'Indicator', 'Infrastructure', 'Intrusion-Set', 'Malware', 'Tool',
     'Vulnerability', 'Incident', 'Event', 'Channel', 'Narrative', 'Language', 'Data-Component', 'Data-Source', 'Malware-Analysis',
     ...CONTAINERS, ...IDENTITIES, ...LOCATIONS, ...THREAT_ACTORS];
+  // Observables (Stix-Cyber-Observable) d'OpenCTI 6.7.7
+  const SCOS = ['Software', 'IPv4-Addr', 'IPv6-Addr', 'Domain-Name', 'Hostname', 'Url', 'StixFile', 'Email-Addr', 'Email-Message', 'Autonomous-System', 'Mac-Addr', 'Windows-Registry-Key', 'Artifact', 'Directory', 'Process', 'Network-Traffic', 'User-Account', 'User-Agent', 'Mutex', 'X509-Certificate', 'Cryptocurrency-Wallet', 'Cryptographic-Key', 'Bank-Account', 'Credential', 'Payment-Card', 'Phone-Number', 'Text', 'Tracking-Number', 'Media-Content', 'Persona'];
   const TYPE_TREE = {
-    'Stix-Domain-Object': SDOS, 'Stix-Core-Object': SDOS, 'Container': CONTAINERS, 'Identity': IDENTITIES,
+    'Stix-Domain-Object': SDOS, 'Stix-Cyber-Observable': SCOS, 'Stix-Core-Object': [...SDOS, ...SCOS], 'Container': CONTAINERS, 'Identity': IDENTITIES,
     'Location': LOCATIONS, 'Threat-Actor': THREAT_ACTORS,
   };
   const expandTypes = (types) => [...new Set(asList(types).flatMap((t) => TYPE_TREE[t] || [t]))];
@@ -653,7 +659,7 @@
      * attribute 'entity' : une valeur par entité liée ; sinon une clé de OD.agg.GROUP_BY (statut,
      * libellé…) lue sur l'entité liée. count = nombre de résultats distincts.
      */
-    async linkedDistribution(ids, { via = 'related', relationship = [], direction = 'out', targetTypes = [], attribute = 'entity' } = {}, ctx = this.newCtx()) {
+    async linkedDistribution(ids, { via = 'related', relationship = [], direction = 'out', targetTypes = [], attribute = 'entity', raw = false, weights = null } = {}, ctx = this.newCtx()) {
       const full = attribute && attribute !== 'entity';
       const fields = full ? LINK_FULL : LINK_LIGHT;
       const tt = asList(targetTypes);
@@ -711,22 +717,41 @@
           } while (after);
         } else throw new Error(`répartition inconnue : ${via}`);
       }
+      if (raw) return links;
+      // weights : poids de chaque résultat (Map id → nombre), quand le widget compte des liens d'un autre genre ;
+      // 'pairs' : on compte les liens eux-mêmes (mesure = dimension), chaque couple résultat–entité liée une fois.
+      const pairs = weights === 'pairs';
+      const sum = (srcs) => (weights && !pairs ? [...srcs].reduce((n, x) => n + (weights.get(x) || 0), 0) : srcs.size);
       let out;
       if (!full) {
-        out = [...links.values()].map(({ node, srcs }) => ({ key: node.representative?.main || node.name || node.id, id: node.id, entity: node, count: srcs.size }));
+        out = [...links.values()].map(({ node, srcs }) => ({ key: node.representative?.main || node.name || node.id, id: node.id, entity: node, count: sum(srcs) }));
       } else {
         const g = GROUP_BY[attribute] || GROUP_BY.entity_type;
         const byKey = new Map();
+        const nPairs = new Map();
         for (const { node, srcs } of links.values()) {
           for (const k of g.get(node)) {
             if (!byKey.has(k)) byKey.set(k, new Set());
             srcs.forEach((x) => byKey.get(k).add(x));
+            nPairs.set(k, (nPairs.get(k) || 0) + srcs.size);
           }
         }
-        out = [...byKey].map(([key, srcs]) => ({ key, count: srcs.size }));
+        out = [...byKey].map(([key, srcs]) => ({ key, count: pairs ? nPairs.get(key) : sum(srcs) }));
       }
+      out = out.filter((x) => x.count > 0);
       out.sort((a, b) => b.count - a.count || String(a.key).localeCompare(String(b.key)));
       if (truncated) out.truncated = truncated;
+      return out;
+    }
+
+    /**
+     * Nombre de liens de chaque résultat (entités liées distinctes, selon les mêmes options que
+     * linkedDistribution) → Map id → nombre. Sert de « poids » quand un widget compte les liens.
+     */
+    async linkCounts(ids, opts = {}, ctx = this.newCtx()) {
+      const links = await this.linkedDistribution(ids, { ...opts, attribute: 'entity', raw: true }, ctx);
+      const out = new Map(ids.map((id) => [id, 0]));
+      for (const { srcs } of links.values()) srcs.forEach((s) => out.set(s, (out.get(s) || 0) + 1));
       return out;
     }
 
@@ -855,15 +880,18 @@
     malware_types: { label: L('malware_types'), get: (n) => (n.malware_types?.length ? n.malware_types : ['(aucun)']) },
     threat_actor_types: { label: L('threat_actor_types'), get: (n) => (n.threat_actor_types?.length ? n.threat_actor_types : ['(aucun)']) },
     created_year: { label: `${L('created')} (année)`, get: (n) => [(n.created || '').slice(0, 4) || '(n/a)'] },
+    vendor: { label: `${L('vendor')} (logiciels)`, get: (n) => [n.vendor || '(aucun)'] },
+    score: { label: `${L('x_opencti_score')} (observables)`, get: (n) => [n.x_opencti_score == null ? '(n/a)' : `${Math.floor(n.x_opencti_score / 20) * 20}–${Math.floor(n.x_opencti_score / 20) * 20 + 19}`] },
     confidence: { label: L('confidence'), get: (n) => [n.confidence == null ? '(n/a)' : `${Math.floor(n.confidence / 20) * 20}–${Math.floor(n.confidence / 20) * 20 + 19}`] },
   };
 
   const DATE_FIELDS = Object.fromEntries(OD.LABELS.DATE_FIELDS.map((k) => [k, L(k)]));
 
-  function groupBy(items, key) {
+  /** weight(n) : poids d'un résultat (1 par défaut ; nombre de liens quand le widget compte les liens). */
+  function groupBy(items, key, weight = null) {
     const g = GROUP_BY[key] || GROUP_BY.entity_type;
     const counts = new Map();
-    items.forEach((n) => g.get(n).forEach((k) => counts.set(k, (counts.get(k) || 0) + 1)));
+    items.forEach((n) => { const w = weight ? weight(n) : 1; if (w) g.get(n).forEach((k) => counts.set(k, (counts.get(k) || 0) + w)); });
     return [...counts.entries()].map(([k, v]) => ({ key: k, count: v })).sort((a, b) => b.count - a.count || String(a.key).localeCompare(String(b.key)));
   }
 
@@ -893,10 +921,11 @@
   const dateOf = (n, field) => n[field] || (field === 'published' ? null : n.created_at);
 
   /** Plusieurs séries temporelles alignées sur les mêmes périodes (périodes vides comprises). */
-  function timeSeries(seriesItems, field = 'created', unit = 'month', bounds = null) {
-    const maps = seriesItems.map((items) => {
+  function timeSeries(seriesItems, field = 'created', unit = 'month', bounds = null, weights = null) {
+    const maps = seriesItems.map((items, i) => {
       const m = new Map();
-      items.forEach((n) => { const d = dateOf(n, field); const k = d && periodKey(d, unit); if (k) m.set(k, (m.get(k) || 0) + 1); });
+      const wt = weights && weights[i];
+      items.forEach((n) => { const d = dateOf(n, field); const k = d && periodKey(d, unit); const w = wt ? wt(n) : 1; if (k && w) m.set(k, (m.get(k) || 0) + w); });
       return m;
     });
     const all = [...new Set(maps.flatMap((m) => [...m.keys()]))].sort();

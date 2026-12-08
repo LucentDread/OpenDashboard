@@ -22,6 +22,7 @@
     'Threat-Actor-Group': 'ThreatActorGroup', 'Campaign': 'Campaign', 'Malware': 'Malware',
     'Tool': 'Tool', 'Attack-Pattern': 'AttackPattern', 'Vulnerability': 'Vulnerability',
     'Country': 'Country', 'Sector': 'Sector', 'Organization': 'Organization',
+    'Software': 'Software', 'IPv4-Addr': 'IPv4Addr', 'Domain-Name': 'DomainName',
   };
 
   const COMMON = `
@@ -43,6 +44,11 @@
     modified: DateTime`;
   const SDO = `${COMMON}
     status: Status`;
+  // Observables : pas de statut ; valeur, score et description propres.
+  const SCO = `${COMMON}
+    observable_value: String!
+    x_opencti_score: Int
+    x_opencti_description: String`;
   const OBJECTS_FIELD = `objects(first: Int, after: ID, orderMode: OrderingMode, filters: FilterGroup, search: String, types: [String], all: Boolean): StixObjectOrStixRelationshipRefConnection`;
   const LIST_ARGS = `first: Int, after: ID, orderMode: OrderingMode, filters: FilterGroup, search: String`;
 
@@ -96,6 +102,10 @@
     type Country implements StixCoreObject & StixDomainObject & Location { ${SDO} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
     type Sector implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String }
     type Organization implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String }
+    interface StixCyberObservable { ${SCO} }
+    type Software implements StixCoreObject & StixCyberObservable { ${SCO} name: String cpe: String swid: String vendor: String version: String }
+    type IPv4Addr implements StixCoreObject & StixCyberObservable { ${SCO} value: String }
+    type DomainName implements StixCoreObject & StixCyberObservable { ${SCO} value: String! }
 
     type StixCoreRelationship {
       id: ID! standard_id: String! entity_type: String! parent_types: [String]! relationship_type: String!
@@ -106,8 +116,8 @@
       createdBy: Identity objectMarking: [MarkingDefinition!] objectLabel: [Label!]
     }
 
-    union StixObjectOrStixRelationship = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | StixCoreRelationship
-    union StixObjectOrStixRelationshipOrCreator = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | StixCoreRelationship
+    union StixObjectOrStixRelationship = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | Software | IPv4Addr | DomainName | StixCoreRelationship
+    union StixObjectOrStixRelationshipOrCreator = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | Software | IPv4Addr | DomainName | StixCoreRelationship
 
     type StixCoreObjectEdge { cursor: String! node: StixCoreObject! }
     type StixCoreObjectConnection { pageInfo: PageInfo! edges: [StixCoreObjectEdge!]! }
@@ -388,7 +398,8 @@
         __typename: TYPE_NAMES[o.entity_type],
         is_inferred: false,
         // Comme OpenCTI : les techniques ATT&CK sont représentées par « [ID MITRE] nom ».
-        representative: { main: o.x_mitre_id ? `[${o.x_mitre_id}] ${o.name}` : o.name, secondary: o.description || null },
+        representative: { main: o.x_mitre_id ? `[${o.x_mitre_id}] ${o.name}` : (o.name || o.value), secondary: o.description || o.x_opencti_description || null },
+        observable_value: o.value || o.name,
         createdBy: () => view(db.byId.get(o.createdBy)),
         objectLabel: () => (o.labels || []).map((id) => view(db.byId.get(id))),
         objectMarking: () => (o.markings || []).map((id) => view(db.byId.get(id))),

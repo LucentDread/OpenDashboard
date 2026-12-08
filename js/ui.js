@@ -101,6 +101,23 @@
     ['Individual', 'Individus'],
     ['Identity', 'Identités'],
     ['Stix-Domain-Object', 'Toutes entités (SDO)'],
+    // Observables
+    ['Software', 'Logiciels (observable)'],
+    ['IPv4-Addr', 'Adresses IPv4 (observable)'],
+    ['IPv6-Addr', 'Adresses IPv6 (observable)'],
+    ['Domain-Name', 'Noms de domaine (observable)'],
+    ['Hostname', 'Noms d’hôte (observable)'],
+    ['Url', 'URL (observable)'],
+    ['StixFile', 'Fichiers (observable)'],
+    ['Email-Addr', 'Adresses e-mail (observable)'],
+    ['Autonomous-System', 'Systèmes autonomes (observable)'],
+    ['Mac-Addr', 'Adresses MAC (observable)'],
+    ['Windows-Registry-Key', 'Clés de registre (observable)'],
+    ['User-Account', 'Comptes utilisateur (observable)'],
+    ['Cryptocurrency-Wallet', 'Portefeuilles de cryptomonnaie (observable)'],
+    ['X509-Certificate', 'Certificats X.509 (observable)'],
+    ['Stix-Cyber-Observable', 'Tous observables'],
+    ['Stix-Core-Object', 'Toutes entités et observables'],
   ];
   const noun = (t, n = 2) => OD.phrase.noun(t, n === 1 ? 1 : 2);
   const phrase = (q) => OD.phrase.query(q, { html: true });
@@ -109,7 +126,7 @@
   const L = OD.LABELS.label;
   const FIELDS = ['name', 'alias', 'description', 'content', 'confidence', 'created', 'published', 'created_at', 'updated_at', 'modified',
     'first_seen', 'last_seen', 'primary_motivation', 'report_types', 'x_mitre_id', 'malware_types', 'resource_level', 'tool_types',
-    'threat_actor_types', 'context', 'entity_type'].map((k) => [k, L(k)]);
+    'threat_actor_types', 'context', 'entity_type', 'value', 'x_opencti_score', 'vendor', 'version', 'cpe'].map((k) => [k, L(k)]);
   // Champs à valeurs ouvertes (vocabulaires OpenCTI) → catégorie de vocabulaire
   const VOCAB_FIELDS = OD.LABELS.VOCAB_FIELDS;
   const DATE_KEYS = new Set(['created', 'published', 'created_at', 'modified', 'updated_at', 'first_seen', 'last_seen']);

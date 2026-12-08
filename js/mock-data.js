@@ -48,6 +48,9 @@
     'Country': ['Basic-Object', 'Stix-Object', 'Stix-Core-Object', 'Stix-Domain-Object', 'Location'],
     'Sector': ['Basic-Object', 'Stix-Object', 'Stix-Core-Object', 'Stix-Domain-Object', 'Identity'],
     'Organization': ['Basic-Object', 'Stix-Object', 'Stix-Core-Object', 'Stix-Domain-Object', 'Identity'],
+    'Software': ['Basic-Object', 'Stix-Object', 'Stix-Core-Object', 'Stix-Cyber-Observable'],
+    'IPv4-Addr': ['Basic-Object', 'Stix-Object', 'Stix-Core-Object', 'Stix-Cyber-Observable'],
+    'Domain-Name': ['Basic-Object', 'Stix-Object', 'Stix-Core-Object', 'Stix-Cyber-Observable'],
     'stix-core-relationship': ['Basic-Relationship', 'Stix-Relationship', 'stix-core-relationship'],
   };
 
@@ -372,6 +375,46 @@
       id: uuid(r), standard_id: `vocabulary--${uuid(r)}`, category, name, description: null,
       usages: usages[`${category}|${name}`] || 0, aliases: [], builtIn: true, order,
     })));
+
+    // Observables, ajoutés en dernier avec leur propre tirage : le reste du jeu ne bouge pas.
+    const ro = rng(6767);
+    const oid = () => uuid(ro);
+    const odate = () => new Date(Date.UTC(2025, 0, 1) + ro() * 600 * 86400e3).toISOString();
+    function obs(entity_type, attrs, extra = {}) {
+      const d = odate();
+      const e = {
+        id: oid(), standard_id: `${entity_type.toLowerCase()}--${oid()}`, entity_type, parent_types: PARENTS[entity_type],
+        created_at: d, updated_at: d, createdBy: extra.createdBy || null, labels: extra.labels || [], markings: [M['TLP:GREEN']],
+        x_opencti_score: 20 + Math.floor(ro() * 80), x_opencti_description: null, ...attrs,
+      };
+      entities.push(e);
+      if (attrs.name) byName[attrs.name] = e; else byName[attrs.value] = e;
+      return e;
+    }
+    function orel(type, f, t) {
+      const d = odate();
+      relationships.push({
+        id: oid(), standard_id: `relationship--${oid()}`, entity_type: type, parent_types: PARENTS['stix-core-relationship'], relationship_type: type,
+        fromId: f.id, toId: t.id, confidence: 50 + Math.floor(ro() * 50), created: d, created_at: d, updated_at: d,
+        start_time: null, stop_time: null, description: null, createdBy: null, labels: [], markings: [M['TLP:GREEN']],
+      });
+    }
+    const sw = [
+      ['Apache Log4j', 'Apache', '2.14.1', 'cpe:2.3:a:apache:log4j:2.14.1:*:*:*:*:*:*:*', ['CVE-2021-44228']],
+      ['Apache Log4j', 'Apache', '2.15.0', 'cpe:2.3:a:apache:log4j:2.15.0:*:*:*:*:*:*:*', ['CVE-2021-44228']],
+      ['NetScaler ADC', 'Citrix', '13.1', 'cpe:2.3:a:citrix:netscaler_application_delivery_controller:13.1:*:*:*:*:*:*:*', ['CVE-2023-4966']],
+      ['MOVEit Transfer', 'Progress', '2023.0.1', 'cpe:2.3:a:progress:moveit_transfer:2023.0.1:*:*:*:*:*:*:*', ['CVE-2023-34362']],
+      ['PAN-OS', 'Palo Alto Networks', '11.1.0', 'cpe:2.3:o:paloaltonetworks:pan-os:11.1.0:*:*:*:*:*:*:*', ['CVE-2024-3400']],
+      ['VMware vCenter Server', 'VMware', '8.0', 'cpe:2.3:a:vmware:vcenter_server:8.0:*:*:*:*:*:*:*', ['CVE-2021-44228', 'CVE-2023-34362']],
+      ['OpenSSL', 'OpenSSL', '3.0.7', 'cpe:2.3:a:openssl:openssl:3.0.7:*:*:*:*:*:*:*', []],
+    ].map(([name, vendor, version, cpe, cves]) => {
+      const e = obs('Software', { name, vendor, version, cpe });
+      cves.forEach((c) => orel('has', e, byName[c]));
+      return e;
+    });
+    ['185.220.101.42', '45.137.21.9', '91.92.240.17'].forEach((v) => orel('related-to', obs('IPv4-Addr', { value: v }), byName['Crimson Heron']));
+    ['quartz-cdn.net', 'update-petal.com'].forEach((v) => orel('related-to', obs('Domain-Name', { value: v }), byName.QuartzLoader));
+    void sw;
 
     return { entities, relationships, labels, markings, vocabularies, bookmarks, statusTemplates, statuses, parents: PARENTS };
   }
