@@ -72,7 +72,7 @@
   // ---------------------------------------------------------------------------
   // Vocabulaire OpenCTI
   // ---------------------------------------------------------------------------
-  const TYPES = [
+  const RAW_TYPES = [
     ['Intrusion-Set', 'Modes opératoires (Intrusion-Set)'],
     ['Threat-Actor-Group', 'Acteurs de la menace (groupe)'],
     ['Campaign', 'Campagnes'],
@@ -119,6 +119,11 @@
     ['Stix-Cyber-Observable', 'Tous observables'],
     ['Stix-Core-Object', 'Toutes entités et observables'],
   ];
+  // Ordre alphabétique (français), observables regroupés à la fin (groupe « Observables » des listes).
+  const collator = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+  const OBS_TYPES = new Set(OD.types ? OD.types.expandTypes(['Stix-Cyber-Observable']).concat('Stix-Cyber-Observable', 'Stix-Core-Object') : []);
+  const byGroupThenAlpha = (list) => list.slice().sort((a, b) => (a[2] ? 1 : 0) - (b[2] ? 1 : 0) || collator.compare(a[1], b[1]));
+  const TYPES = byGroupThenAlpha(RAW_TYPES.map(([v, l]) => (OBS_TYPES.has(v) || / \(observable\)$/.test(l) ? [v, l, 'Observables'] : [v, l])));
   const noun = (t, n = 2) => OD.phrase.noun(t, n === 1 ? 1 : 2);
   const phrase = (q) => OD.phrase.query(q, { html: true });
   const CONTAINER_TYPES = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
@@ -126,7 +131,10 @@
   const L = OD.LABELS.label;
   const FIELDS = ['name', 'alias', 'description', 'content', 'confidence', 'created', 'published', 'created_at', 'updated_at', 'modified',
     'first_seen', 'last_seen', 'primary_motivation', 'report_types', 'x_mitre_id', 'malware_types', 'resource_level', 'tool_types',
-    'threat_actor_types', 'context', 'entity_type', 'value', 'x_opencti_score', 'vendor', 'version', 'cpe'].map((k) => [k, L(k)]);
+    'threat_actor_types', 'context', 'entity_type'].map((k) => [k, L(k)]);
+  const OBS_FIELDS = ['value', 'x_opencti_score', 'vendor', 'version', 'cpe'];
+  FIELDS.push(...OBS_FIELDS.map((k) => [k, L(k), 'Observables']));
+  FIELDS.splice(0, FIELDS.length, ...byGroupThenAlpha(FIELDS));
   // Champs à valeurs ouvertes (vocabulaires OpenCTI) → catégorie de vocabulaire
   const VOCAB_FIELDS = OD.LABELS.VOCAB_FIELDS;
   const DATE_KEYS = new Set(['created', 'published', 'created_at', 'modified', 'updated_at', 'first_seen', 'last_seen']);
@@ -277,13 +285,22 @@
     return out;
   }
 
+  // options : [valeur, libellé] ou [valeur, libellé, groupe] → les options d'un même groupe vont dans un <optgroup>.
   function sel(options, current, onchange, attrs = {}) {
-    return h('select', { ...attrs, onchange: (e) => onchange(e.target.value) },
-      options.map(([v, l]) => h('option', { value: v, selected: v === current ? 'selected' : null }, l)));
+    const opt = ([v, l]) => h('option', { value: v, selected: v === current ? 'selected' : null }, l);
+    const out = [];
+    let grp = null;
+    for (const o of options) {
+      if (!o[2]) { grp = null; out.push(opt(o)); continue; }
+      if (!grp || grp.label !== o[2]) { grp = h('optgroup', { label: o[2] }); out.push(grp); }
+      grp.append(opt(o));
+    }
+    return h('select', { ...attrs, onchange: (e) => onchange(e.target.value) }, out);
   }
 
   // Sélecteur multi-valeurs alimenté par la base (libellés, marquages, vocabulaires…)
-  function picker({ values, load, onChange, placeholder, freeText = false, single = false, preload = false, validate = null }) {
+  // mode : { get() → true si « tous », set(bool) } → bascule « au moins une / toutes les valeurs » dès 2 valeurs.
+  function picker({ values, load, onChange, placeholder, freeText = false, single = false, preload = false, validate = null, mode = null }) {
     const missing = new Set();
     let selected = asList(values).filter((v) => v !== '' && v !== null && v !== undefined);
     const colors = new Map();
@@ -310,9 +327,22 @@
     const list = h('div', { class: 'picker-list', role: 'listbox', hidden: true });
     // Cliquer dans la liste ne doit pas retirer le focus du champ.
     list.addEventListener('mousedown', (e) => e.preventDefault());
-    root.append(box, list);
+    const modeBox = h('div', { class: 'terms-mode picker-mode', hidden: true });
+    function renderMode() {
+      if (!mode) return;
+      const n = selected.length;
+      modeBox.hidden = n < 2;
+      if (n < 2) return;
+      if (mode.negated && mode.negated()) { modeBox.replaceChildren(h('span', { class: 'muted' }, `aucune des ${n} valeurs`)); return; }
+      const all = !!mode.get();
+      modeBox.replaceChildren(h('div', { class: 'seg', role: 'group', 'aria-label': 'Combinaison des valeurs' },
+        h('button', { type: 'button', 'aria-pressed': String(!all), onclick: (e) => { e.stopPropagation(); mode.set(false); renderMode(); input.focus(); } }, `au moins une (OU)`),
+        h('button', { type: 'button', 'aria-pressed': String(all), onclick: (e) => { e.stopPropagation(); mode.set(true); renderMode(); input.focus(); } }, `toutes (ET)`)));
+    }
+    root.append(box, list, modeBox);
+    root._renderMode = renderMode;
 
-    const emit = () => { onChange(selected.slice()); renderChips(); renderList(); check(); };
+    const emit = () => { onChange(selected.slice()); renderChips(); renderList(); renderMode(); check(); };
     // Signale les valeurs qui n'existent pas en base (ex. nom inconnu pour le type choisi)
     async function check() {
       if (!validate) return;
@@ -328,13 +358,9 @@
       else selected = single ? [v] : [...selected, v];
       if (single) close();
       emit();
-      // Après un choix dans la liste : on efface la recherche et on revient à la liste complète.
-      if (fromList && !single) {
-        const hadSearch = input.value !== '';
-        input.value = '';
-        input.focus();
-        if (hadSearch) refresh();
-      }
+      // Après un choix dans la liste : la liste reste ouverte et la recherche saisie est conservée,
+      // pour cocher d'autres valeurs du même résultat.
+      if (fromList && !single) input.focus();
     }
     function renderChips() {
       chipsEl.replaceChildren(...selected.map((v) => h('span', { class: `pchip${missing.has(v) ? ' missing' : ''}`, title: missing.has(v) && validate ? validate.message(v) : null },
@@ -374,12 +400,14 @@
     function open() { if (!list.hidden) return; closePickers(root); list.hidden = false; root.classList.add('open'); refresh(); }
     function close() { list.hidden = true; root.classList.remove('open'); }
     root._close = close;
+    // Le focus passe à un autre champ (Tab…) : on referme. Les clics dans la liste ne retirent pas le focus.
+    root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); close(); input.blur(); } });
+    root.addEventListener('focusout', (e) => { if (e.relatedTarget && !root.contains(e.relatedTarget)) close(); });
     input.addEventListener('focus', open);
     input.addEventListener('click', open);
     input.addEventListener('input', () => { list.hidden = false; clearTimeout(timer); timer = setTimeout(refresh, 180); });
     input.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape') { close(); input.blur(); }
-      else if (e.key === 'Enter') {
+      if (e.key === 'Enter') {
         e.preventDefault();
         const typed = input.value.trim();
         const match = opts.find((o) => o.value.toLowerCase() === typed.toLowerCase()) || (typed ? opts[0] : null);
@@ -387,6 +415,7 @@
       } else if (e.key === 'Backspace' && !input.value && selected.length) toggle(selected[selected.length - 1]);
     });
     renderChips();
+    renderMode();
     check();
     if (preload && selected.length) {
       Promise.resolve().then(ensureReady).then(() => load('')).then((r) => { r.forEach((o) => o.color && colors.set(o.value, o.color)); renderChips(); }).catch(() => {});
@@ -396,7 +425,10 @@
   function closePickers(except) { $$('.picker.open').forEach((p) => { if (p !== except && p._close) p._close(); }); }
   document.addEventListener('click', (e) => { if (!e.target.closest('.picker')) closePickers(); });
 
-  const setValue = (c) => (arr) => { c.value = arr.length > 1 ? arr : (arr[0] || ''); syncDraft(); };
+  const setValue = (c) => (arr) => { c.value = arr.length > 1 ? arr : (arr[0] || ''); if (arr.length < 2) delete c.mode; syncDraft(); };
+  // Bascule OU / ET d'une condition à plusieurs valeurs (c.mode = 'and').
+  const modeOf = (c) => ({ get: () => c.mode === 'and', set: (all) => { if (all) c.mode = 'and'; else delete c.mode; syncDraft(); }, negated: () => !!c.negate || String(c.op || '').startsWith('not_') });
+  const MULTI_DYN = new Set(['label', 'marking']);
 
   function valueEditor(c, ctxType) {
     if (['nil', 'not_nil'].includes(c.op)) return null;
@@ -408,7 +440,7 @@
     }
     const exact = ['eq', 'not_eq', undefined].includes(c.op);
     if (exact && VOCAB_FIELDS[c.field]) {
-      return picker({ values: c.value, onChange: setValue(c), placeholder: 'choisir dans le vocabulaire…', freeText: true,
+      return picker({ values: c.value, onChange: setValue(c), placeholder: 'choisir dans le vocabulaire…', freeText: true, mode: modeOf(c),
         load: (q) => engine.suggest('vocabulary', { search: q, category: VOCAB_FIELDS[c.field] }) });
     }
     if (exact && (c.field === 'name' || c.field === 'alias')) {
@@ -425,7 +457,7 @@
         const f = OD.phrase.nounOf(ctxType).g === 'f';
         validate.message = (v) => `${f ? 'Aucune' : 'Aucun'} ${noun(ctxType, 1)} ${f ? 'nommée' : 'nommé'} « ${v} » en base : changez le type de ce bloc ou le nom.`;
       }
-      return picker({ values: c.value, onChange: setValue(c), placeholder: `chercher parmi les ${noun(ctxType)}…`, freeText: true, validate,
+      return picker({ values: c.value, onChange: setValue(c), placeholder: `chercher parmi les ${noun(ctxType)}…`, freeText: true, validate, mode: c.field === 'alias' ? modeOf(c) : null,
         load: (q) => engine.suggest('entity', { search: q, types: [ctxType] }) });
     }
     if (exact && c.field === 'entity_type') {
@@ -748,7 +780,9 @@
       if (c[key] !== undefined) {
         return h('div', { class: 'cond' },
           h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, kind), negateBox(c, 'exclure'), removeBtn(list, i)),
-          picker({ values: c[key], load, placeholder: ph, preload: key !== 'author', onChange: (arr) => { c[key] = arr; syncDraft(); } }));
+          picker({ values: c[key], load, placeholder: ph, preload: key !== 'author', onChange: (arr) => { c[key] = arr; if (arr.length < 2) delete c.mode; syncDraft(); },
+            // Libellés et marquages : une entité en porte plusieurs → « toutes (ET) » a un sens.
+            mode: MULTI_DYN.has(key) ? modeOf(c) : null }));
       }
     }
     if (c.relatedTo) {

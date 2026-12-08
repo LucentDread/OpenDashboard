@@ -262,6 +262,32 @@ async function main() {
     assert.deepEqual(r.items.map((n) => n.name), ['Bilan trimestriel ransomware T2 2026']);
   });
 
+  await check('libellés / marquages : au moins un (ou) / tous (et)', async () => {
+    const lbl = (n) => (n.objectLabel || []).map((l) => l.value);
+    const all = (await engine.run({ type: 'Report' })).items;
+    // deux libellés portés ensemble par au moins une entité
+    const pair = (() => { for (const n of all) { const l = lbl(n); if (l.length > 1) return l.slice(0, 2); } return null; })();
+    assert.ok(pair, 'jeu de test : une entité avec deux libellés');
+    const ids = async (where) => (await engine.run({ type: 'Report', where })).items.map((n) => n.id).sort();
+    const or = await ids({ label: pair });
+    const and = await ids({ label: pair, mode: 'and' });
+    assert.deepEqual(or, all.filter((n) => lbl(n).some((x) => pair.includes(x))).map((n) => n.id).sort());
+    assert.deepEqual(and, all.filter((n) => pair.every((x) => lbl(n).includes(x))).map((n) => n.id).sort());
+    assert.ok(and.length && and.length < or.length);
+    // marquages : une entité n'en a souvent qu'un → ET de deux TLP = aucun
+    assert.deepEqual(await ids({ marking: ['TLP:RED', 'TLP:GREEN'], mode: 'and' }),
+      all.filter((n) => ['TLP:RED', 'TLP:GREEN'].every((m) => (n.objectMarking || []).some((x) => x.definition === m))).map((n) => n.id).sort());
+  });
+
+  await check('suggestions triées par ordre alphabétique, recherche des marquages', async () => {
+    for (const kind of ['label', 'marking', 'status', 'author']) {
+      const r = (await engine.suggest(kind, {})).map((o) => o.label);
+      assert.deepEqual(r, r.slice().sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base', numeric: true })), kind);
+    }
+    assert.deepEqual((await engine.suggest('marking', { search: 'red' })).map((o) => o.value), ['TLP:RED']);
+    assert.deepEqual((await engine.suggest('status', { search: 'progr' })).map((o) => o.value).every((v) => /progr/i.test(v)), true);
+  });
+
   await check('texte dans la description et le contenu principal (opérateur search)', async () => {
     assert.equal(OD.text.searchValue('double extorsion'), '"double extorsion"');
     assert.equal(OD.text.searchValue('loader'), 'loader');

@@ -7,6 +7,9 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **OU / ET pour les champs à plusieurs valeurs** (libellés, marquages, alias, attributs à vocabulaire), dans l’explorateur et la Recherche : « au moins une » ou « toutes » (`"mode": "and"`).
+- **Listes triées par ordre alphabétique** : types, champs, attributs de répartition et valeurs proposées (libellés, marquages, statuts, auteurs, entités…). Observables regroupés à la fin.
+- Champs à bulles : cocher une valeur ne ferme plus la liste et ne vide plus la recherche saisie.
 - **Compter les liens** (Nombre, répartitions, barres, courbes, aires, carte de chaleur) : option « Compter : leurs liens ». Chaque résultat compte pour le nombre d’entités qui lui sont liées, par une relation, par les conteneurs qui le citent ou par son contenu. Exemple : nombre de fois où un logiciel est lié à une vulnérabilité par `has`, au total, par éditeur ou par mois.
 - **Observables** dans le constructeur de requêtes : logiciels, IPv4/IPv6, domaines, URL, fichiers, artefacts… (« Tous observables », « Toutes entités et observables »). Champs valeur, score, éditeur, version et CPE ; répartition par éditeur et par score. « Ouvrir dans OpenCTI » ouvre *Observations → Observables*. Le mock contient des logiciels liés à des CVE, des IP et des domaines.
 - **Répartitions par conteneur et par entité contenue** (barres, anneau, liste de répartition…) : « conteneur qui les cite » et « entité contenue », en plus des relations. **Compter par** un attribut de l’entité liée (statut, libellé, marquage, auteur, type…). Exemples : nombre de rapports d’un statut qui citent chaque malware ; malwares par statut des rapports qui les citent.
@@ -27,6 +30,7 @@
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
 
 ### Corrections
+- Recherche dans les marquages (et les statuts) : sans effet sur une vraie instance ; la liste est maintenant filtrée dans le navigateur.
 - Phrase en français : les termes exclus d’une recherche plein texte (« ne contient pas le texte … ni … ») n’étaient pas entre guillemets.
 - Copier dans le presse-papiers fonctionne aussi sur une page en `http://` ouverte depuis un autre poste (le navigateur y refuse l’API presse-papiers).
 - **Ouvrir dans OpenCTI, actions en masse appliquées à toutes les entités du type** : avec « tout sélectionner », OpenCTI retirait le filtre `ids` de la tâche en masse. Le statut, les libellés ou l’ajout à un groupement visaient alors tous les rapports, ou toutes les entités sur *Données → Entités*. Les liens filtrent désormais sur `internal_id`, une clé conservée dans les tâches.

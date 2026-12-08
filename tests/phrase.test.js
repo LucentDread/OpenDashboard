@@ -17,6 +17,10 @@ const cases = [
     { field: 'content', op: 'contains', value: ['double extorsion', 'hyperviseurs'], mode: 'and' },
     { field: 'description', op: 'not_contains', value: ['test', 'brouillon'] }] } }),
     'les rapports dont le nom contient « ransomware » ou « loader », dont le contenu principal contient le texte « double extorsion » et « hyperviseurs » et dont la description ne contient pas le texte « test » ni « brouillon »'],
+  ['libellés, marquages, vocabulaire : toutes les valeurs (ET)', P({ type: 'Report', where: { all: [
+    { label: ['ransomware', 'espionnage'], mode: 'and' }, { marking: ['TLP:RED', 'PAP:RED'], mode: 'and' },
+    { field: 'report_types', op: 'eq', value: ['threat-report', 'internal-report'], mode: 'and' }] } }),
+    'les rapports qui portent tous les libellés « ransomware » et « espionnage », qui portent tous les marquages « TLP:RED » et « PAP:RED » et dont le type de rapport comprend « threat-report » et « internal-report »'],
   ['statut', P({ type: 'Report', where: { status: ['NEW', 'IN_PROGRESS'] } }),
     'les rapports dont le statut est « NEW » ou « IN_PROGRESS »'],
   ['exemple MOA / QuartzLoader (parenthèses de désambiguïsation)', P(ex['moa-quartzloader']),

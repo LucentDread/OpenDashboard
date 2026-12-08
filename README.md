@@ -172,6 +172,10 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 - **tous les termes** (`"mode": "and"`) : un filtre par terme, combinés par ET ;
 - pour « ne contient pas » : **aucun** des termes.
 
+**Plusieurs valeurs : OU / ET.** Les champs à bulles des libellés, marquages, alias et attributs à vocabulaire (types de rapport, de malware…) proposent, dès deux valeurs, **au moins une (OU)** ou **toutes (ET)** (`"mode": "and"`). Exemple : `{ "label": ["ransomware", "espionnage"], "mode": "and" }` → les entités qui portent les deux libellés. La page Recherche propose la même bascule. Avec « exclure », aucune des valeurs.
+
+**Listes de choix.** Types, champs et valeurs proposées (libellés, marquages, statuts, auteurs, secteurs…) sont triés par ordre alphabétique ; les types et champs des observables sont regroupés à la fin (« Observables »). Dans un champ à bulles, cocher une valeur laisse la liste ouverte et garde la recherche saisie. La liste se ferme avec Échap, en cliquant ailleurs ou en passant à un autre champ.
+
 **Copier des valeurs.** Les champs à bulles (noms, libellés, secteurs…) ont un bouton ⧉ qui copie leurs valeurs, une par ligne. Coller plusieurs lignes dans un champ à bulles (ou des valeurs séparées par des tabulations ou des points-virgules, comme depuis un tableur) ajoute une bulle par valeur.
 
 **Dupliquer une condition.** Le bouton ⧉ d’une condition en insère une copie juste en dessous, sous-requêtes comprises.

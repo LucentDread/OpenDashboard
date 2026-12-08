@@ -167,7 +167,7 @@
       return `dont ${label} ${neg ? 'ne contient pas' : 'contient'} le texte ${neg && !one ? values.map(ctx.q).join(' ni ') : joinValues(values, ctx, all)}`;
     }
     switch (op) {
-      case 'eq': return `dont ${label} est ${joinValues(values, ctx)}`;
+      case 'eq': return `dont ${label} ${!one && c.mode === 'and' ? 'comprend' : 'est'} ${joinValues(values, ctx, all)}`;
       case 'not_eq': return one ? `dont ${label} n’est pas ${joinValues(values, ctx)}` : `dont ${label} n’est ${neither(values, ctx)}`;
       case 'contains': return `dont ${label} contient ${joinValues(values, ctx, all)}`;
       case 'not_contains': return one ? `dont ${label} ne contient pas ${joinValues(values, ctx)}` : `dont ${label} ne contient ${neither(values, ctx)}`;
@@ -324,7 +324,7 @@
     const neg = !!c.negate || c.op === 'not_eq';
     if (c.label !== undefined) {
       const v = asList(c.label);
-      const what = v.length > 1 ? `l’un des libellés ${joinValues(v, ctx)}` : `le libellé ${joinValues(v, ctx)}`;
+      const what = v.length > 1 ? (c.mode === 'and' && !neg ? `tous les libellés ${joinValues(v, ctx, 'et')}` : `l’un des libellés ${joinValues(v, ctx)}`) : `le libellé ${joinValues(v, ctx)}`;
       return `qui ${neg ? 'ne portent pas' : 'portent'} ${what}`;
     }
     if (c.author !== undefined) {
@@ -333,6 +333,7 @@
     }
     if (c.marking !== undefined) {
       const v = asList(c.marking);
+      if (!neg && v.length > 1 && c.mode === 'and') return `qui portent tous les marquages ${joinValues(v, ctx, 'et')}`;
       return neg ? `dont le marquage n’est ${v.length > 1 ? neither(v, ctx) : `pas ${joinValues(v, ctx)}`}` : `dont le marquage est ${joinValues(v, ctx)}`;
     }
     if (c.status !== undefined) {

@@ -9,7 +9,7 @@
   const OD = (root.OD = root.OD || {});
   let app, h, $;
   const st = {
-    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '', text: '',
+    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, since: '', text: '',
     items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
   };
   const L = (k) => OD.LABELS.label(k);
@@ -40,12 +40,13 @@
   // Conditions DSL → FilterGroup OpenCTI (libellés/marquages/auteurs résolus en ids par le moteur)
   async function filters() {
     const conds = [];
-    if (st.labels.length) conds.push({ label: st.labels });
-    if (st.markings.length) conds.push({ marking: st.markings });
+    const m = (k) => (st.modes[k] ? { mode: 'and' } : {});
+    if (st.labels.length) conds.push({ label: st.labels, ...m('labels') });
+    if (st.markings.length) conds.push({ marking: st.markings, ...m('markings') });
     if (st.statuses.length) conds.push({ status: st.statuses });
     if (st.authors.length) conds.push({ author: st.authors });
     // Attributs à vocabulaire (motivation, types…) : valeurs proposées par l'instance
-    Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values }); });
+    Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values, ...m(`attr:${field}`) }); });
     // Description et contenu principal : recherche plein texte (contains → search dans le moteur)
     if (st.text) conds.push({ any: [{ field: 'description', op: 'contains', value: st.text }, { field: 'content', op: 'contains', value: st.text }] });
     if (st.since) conds.push({ field: 'created', op: 'gte', value: `${st.since}T00:00:00.000Z` });
@@ -216,14 +217,17 @@
     $('#s-since').addEventListener('change', (e) => { st.since = e.target.value; run(); });
     let textTimer;
     $('#s-text').addEventListener('input', (e) => { clearTimeout(textTimer); textTimer = setTimeout(() => { st.text = e.target.value.trim(); run(); }, 400); });
-    const pk = (key, kind, ph) => app.picker({ values: [], placeholder: ph, preload: true, load: (q) => app.engine.suggest(kind, { search: q }), onChange: (v) => { st[key] = v; run(); } });
+    // Bascule OU / ET (libellés, marquages, attributs à plusieurs valeurs)
+    const modeFor = (k) => ({ get: () => !!st.modes[k], set: (all) => { st.modes[k] = all; run(); } });
+    const pk = (key, kind, ph) => app.picker({ values: [], placeholder: ph, preload: true, load: (q) => app.engine.suggest(kind, { search: q }), onChange: (v) => { st[key] = v; run(); },
+      mode: ['labels', 'markings'].includes(key) ? modeFor(key) : null });
     $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
     $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
     $('#s-statuses').append(pk('statuses', 'status', 'Statuts…'));
     $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
     // Autres attributs : un filtre par champ à vocabulaire, valeurs lues dans OpenCTI (ou le mock)
     const vocab = OD.LABELS.VOCAB_FIELDS;
-    const attrOptions = () => [['', 'Choisir…'], ...Object.keys(vocab).filter((k) => !(k in st.attrs)).map((k) => [k, L(k)])];
+    const attrOptions = () => [['', 'Choisir…'], ...Object.keys(vocab).filter((k) => !(k in st.attrs)).map((k) => [k, L(k)]).sort((a, b) => a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }))];
     const renderAttrAdd = () => $('#s-attr-add').replaceChildren(...attrOptions().map(([v, l]) => h('option', { value: v }, l)));
     const addAttr = (field) => {
       st.attrs[field] = [];
@@ -231,14 +235,14 @@
         h('div', { class: 's-attr-head' }, L(field), h('button', { type: 'button', 'aria-label': `Retirer le filtre ${L(field)}`, onclick: () => {
           const had = st.attrs[field].length; delete st.attrs[field]; block.remove(); renderAttrAdd(); if (had) run();
         } }, '✕')),
-        app.picker({ values: [], placeholder: `${L(field)}…`, preload: true, load: (q) => app.engine.suggest('vocabulary', { search: q, category: vocab[field] }), onChange: (v) => { st.attrs[field] = v; run(); } }));
+        app.picker({ values: [], placeholder: `${L(field)}…`, preload: true, load: (q) => app.engine.suggest('vocabulary', { search: q, category: vocab[field] }), onChange: (v) => { st.attrs[field] = v; run(); }, mode: modeFor(`attr:${field}`) }));
       $('#s-attrs').append(block);
       renderAttrAdd();
     };
     renderAttrAdd();
     $('#s-attr-add').addEventListener('change', (e) => { if (e.target.value) addAttr(e.target.value); });
     $('#s-reset').addEventListener('click', () => {
-      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '', text: '' });
+      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, since: '', text: '' });
       $('#s-attrs').replaceChildren(); renderAttrAdd();
       $('#s-q').value = ''; $('#s-since').value = ''; $('#s-text').value = '';
       ['#s-labels', '#s-markings', '#s-statuses', '#s-authors'].forEach((s) => $(s).replaceChildren());

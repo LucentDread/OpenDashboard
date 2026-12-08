@@ -784,7 +784,10 @@
       parts.push(fieldWrap('Texte (Markdown : # titre, **gras**, *italique*, - liste, [lien](https://…))', ta), h('div', { class: 'field' }, h('span', {}, 'Aperçu'), prev));
     }
     if (T.cat === 'distribution') {
-      const opts = Object.entries(OD.agg.GROUP_BY).map(([k, v]) => [k, v.label]);
+      // Ordre alphabétique, attributs propres aux observables à la fin
+      const obsAttr = (k) => ['vendor', 'score'].includes(k);
+      const opts = Object.entries(OD.agg.GROUP_BY).map(([k, v]) => [k, v.label])
+        .sort((a, b) => obsAttr(a[0]) - obsAttr(b[0]) || a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }));
       if (w.type === 'map') {
         const isLoc = (w.dataSelection[0]?.query.type || '') === 'Country';
         parts.push(fieldWrap('Pays à colorer', app.sel([['related', 'Pays liés aux résultats par une relation'], ['self', 'Les résultats eux-mêmes (requête sur des pays)']], p.attribute === 'self' ? 'self' : 'related', (v) => { p.attribute = v; renderEditor(); })));

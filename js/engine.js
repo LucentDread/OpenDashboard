@@ -298,6 +298,7 @@
 
   const Q_REL_MAPPING = `query ODRelationsMapping { schemaRelationsTypesMapping { key values } }`;
 
+  const COLLATOR = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
   const Q_SUGGEST = {
     label: `query ODSuggestLabels($search: String, $first: Int) {
       labels(search: $search, first: $first) { edges { node { id value color } } } }`,
@@ -508,6 +509,14 @@
       if (c.field && c.mode === 'and' && !String(c.op || '').startsWith('not_') && !c.negate && asList(c.value).length > 1) {
         const { mode, ...one } = c;
         return this.compileCond({ all: asList(c.value).map((v) => ({ ...one, value: v })) }, ctx, types);
+      }
+
+      // Libellés / marquages, « toutes les valeurs » : une condition par valeur dans un groupe ET.
+      for (const key of ['label', 'marking']) {
+        if (c[key] !== undefined && c.mode === 'and' && !c.negate && c.op !== 'not_eq' && asList(c[key]).length > 1) {
+          const { mode, ...one } = c;
+          return this.compileCond({ all: asList(c[key]).map((v) => ({ ...one, [key]: [v] })) }, ctx, types);
+        }
       }
 
       if (c.field && TEXT_FIELDS.has(c.field) && ['search', 'contains', 'not_contains'].includes(c.op)) {
@@ -802,7 +811,10 @@
       if (!this._suggest) this._suggest = new Map();
       const key = JSON.stringify([kind, search, types, category]);
       if (this._suggest.has(key)) return this._suggest.get(key);
-      const vars = { search: search || null, first: kind === 'vocabulary' ? 200 : 50 };
+      // Marquages et statuts : peu nombreux, et la recherche serveur n'est pas fiable sur
+      // markingDefinitions → on lit tout et on filtre ici.
+      const local = kind === 'marking' || kind === 'status';
+      const vars = { search: local ? null : search || null, first: kind === 'vocabulary' ? 200 : local ? 500 : 50 };
       if (kind === 'author') vars.types = ['Organization', 'Individual', 'System'];
       if (kind === 'entity') { vars.types = types && types.length ? types : null; vars.first = 30; }
       if (kind === 'vocabulary') vars.category = category;
@@ -817,7 +829,11 @@
         vocabulary: (n) => ({ value: n.name, label: n.name, hint: n.usages ? `${n.usages} usage${n.usages > 1 ? 's' : ''}` : null }),
       };
       const seen = new Set();
-      const res = edges.map(map[kind]).filter((o) => o.value && !seen.has(o.value) && seen.add(o.value));
+      const q = String(search || '').trim().toLowerCase();
+      const res = edges.map(map[kind]).filter((o) => o.value && !seen.has(o.value) && seen.add(o.value))
+        .filter((o) => !local || !q || String(o.value).toLowerCase().includes(q))
+        // Ordre alphabétique (français, insensible à la casse et aux accents)
+        .sort((a, b) => COLLATOR.compare(String(a.label), String(b.label)));
       this._suggest.set(key, res);
       if (this._suggest.size > 300) this._suggest.delete(this._suggest.keys().next().value);
       return res;
