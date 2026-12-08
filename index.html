@@ -424,6 +424,7 @@ dialog#wedit { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 2
 .facet[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
 .facet[aria-pressed="true"] b { color: var(--accent-ink); }
 [hidden] { display: none !important; }
+.chip.status { --st: var(--ink-3); border: 1px solid var(--st); color: var(--ink); background: color-mix(in srgb, var(--st) 16%, transparent); }
 .s-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .s-layout.has-detail { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
 @media (max-width: 960px) { .s-layout.has-detail { grid-template-columns: minmax(0, 1fr); } }
@@ -556,6 +557,7 @@ dialog textarea { min-height: 260px; }
     <div class="s-filters">
       <div id="s-labels"></div>
       <div id="s-markings"></div>
+      <div id="s-statuses"></div>
       <div id="s-authors"></div>
       <div id="s-attrs" class="s-attrs"></div>
       <label class="field"><span>Filtrer sur un autre attribut</span><select id="s-attr-add"></select></label>

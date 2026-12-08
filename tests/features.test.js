@@ -122,6 +122,31 @@ async function main() {
     assert.deepEqual(OD.agg.timeSeries([[]], 'published', 'month', r).keys, ['2026-01', '2026-02', '2026-03']);
   });
 
+  await check('statut du workflow : filtre par nom de modèle, exclusion, répartition', async () => {
+    const all = (await engine.run({ type: 'Report' })).items;
+    const name = (n) => n.status?.template?.name || null;
+    assert.ok(all.some((n) => name(n)) && all.some((n) => !name(n)), 'des rapports avec et sans statut');
+    const res = await engine.run({ type: 'Report', where: { status: ['NEW', 'in_progress'] } });
+    // le filtre envoyé à OpenCTI porte sur workflow_id avec des ids de modèle
+    const f = JSON.stringify(res.filters);
+    assert.ok(f.includes('"workflow_id"'), f);
+    assert.deepEqual(res.items.map((n) => n.id).sort(), all.filter((n) => ['NEW', 'IN_PROGRESS'].includes(name(n))).map((n) => n.id).sort());
+    const neg = await engine.run({ type: 'Report', where: { status: ['NEW'], negate: true } });
+    assert.deepEqual(neg.items.map((n) => n.id).sort(), all.filter((n) => name(n) !== 'NEW').map((n) => n.id).sort());
+    // un même modèle couvre les statuts de plusieurs types (rapports et malwares)
+    const multi = await engine.run({ type: 'Stix-Domain-Object', where: { status: ['ANALYZED'] } });
+    assert.ok(new Set(multi.items.map((n) => n.entity_type)).size >= 2);
+    assert.ok(multi.items.every((n) => name(n) === 'ANALYZED'));
+    // statut inconnu : aucun résultat, avec un avertissement dans le plan
+    const none = await engine.run({ type: 'Report', where: { status: ['INEXISTANT'] } });
+    assert.equal(none.items.length, 0);
+    assert.ok(none.plan.some((p) => p.warn === 'statut introuvable'));
+    const sugg = await engine.suggest('status', { search: '' });
+    assert.ok(sugg.some((o) => o.value === 'IN_PROGRESS' && o.color));
+    const g = OD.agg.groupBy(all, 'status');
+    assert.equal(g.reduce((n, x) => n + x.count, 0), all.length);
+  });
+
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }
   console.log('\nTous les tests de fonctionnalités passent.');
 }

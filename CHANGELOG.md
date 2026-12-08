@@ -1,5 +1,13 @@
 # Changements
 
+## Non publié
+
+### Nouveautés
+- **Statut du workflow** (rapports, et tout type pour lequel un workflow est configuré dans OpenCTI) :
+  - condition « Statut » dans le constructeur de requêtes (`{ "status": ["NEW", "IN_PROGRESS"] }`, exclusion possible). Les noms de modèles sont résolus en identifiants de modèle et envoyés sur `workflow_id` : un même filtre couvre les statuts de tous les types ;
+  - filtre « Statuts » dans la Recherche, statut affiché sur les résultats, la fiche entité et les tableaux de résultats ;
+  - widgets : répartition par statut, attribut « Statut ».
+
 ## 0.2.3 — 2026-12-08
 
 ### Corrections

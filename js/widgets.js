@@ -39,7 +39,7 @@
   const INTERVALS = { day: 'Jour', week: 'Semaine', month: 'Mois', quarter: 'Trimestre', year: 'Année' };
   const ATTRIBUTES = Object.fromEntries(['name', 'aliases', 'description', 'entity_type', 'created', 'published', 'created_at', 'confidence',
     'createdBy', 'objectLabel', 'objectMarking', 'malware_types', 'primary_motivation', 'resource_level', 'report_types', 'x_mitre_id',
-    'first_seen', 'last_seen', 'threat_actor_types'].map((k) => [k, L(k)]));
+    'first_seen', 'last_seen', 'threat_actor_types', 'status'].map((k) => [k, L(k)]));
 
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const CONTAINERS = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
@@ -195,6 +195,7 @@
     if (key === 'createdBy') return n.createdBy?.name || '—';
     if (key === 'objectLabel') return (n.objectLabel || []).map((l) => l.value).join(', ') || '—';
     if (key === 'objectMarking') return (n.objectMarking || []).map((m) => m.definition).join(', ') || '—';
+    if (key === 'status') return n.status?.template?.name || '—';
     if (v === null || v === undefined || (Array.isArray(v) && !v.length) || v === '') return '—';
     if (/^(created|published|created_at|first_seen|last_seen|modified|updated_at)$/.test(key)) return app.fmtDate(v);
     return Array.isArray(v) ? v.join(', ') : String(v);

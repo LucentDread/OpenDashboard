@@ -41,6 +41,8 @@
     confidence: Int
     created: DateTime
     modified: DateTime`;
+  const SDO = `${COMMON}
+    status: Status`;
   const OBJECTS_FIELD = `objects(first: Int, after: ID, orderMode: OrderingMode, filters: FilterGroup, search: String, types: [String], all: Boolean): StixObjectOrStixRelationshipRefConnection`;
   const LIST_ARGS = `first: Int, after: ID, orderMode: OrderingMode, filters: FilterGroup, search: String`;
 
@@ -65,27 +67,35 @@
     type PageInfo { startCursor: String! endCursor: String! hasNextPage: Boolean! hasPreviousPage: Boolean! globalCount: Int! }
     type Representative { main: String! secondary: String }
     type Label { id: ID! standard_id: String! entity_type: String! value: String color: String }
+    enum StatusTemplateOrdering { name _score }
+    enum StatusScope { GLOBAL REQUEST_ACCESS }
+    type StatusTemplate { id: ID! name: String! color: String! usages: Int }
+    type Status { id: ID! template_id: String! template: StatusTemplate type: String! order: Int! disabled: Boolean scope: StatusScope }
+    type StatusTemplateEdge { cursor: String! node: StatusTemplate! }
+    type StatusTemplateConnection { pageInfo: PageInfo! edges: [StatusTemplateEdge!]! }
+    type StatusEdge { cursor: String! node: Status! }
+    type StatusConnection { pageInfo: PageInfo! edges: [StatusEdge!]! }
     type MarkingDefinition { id: ID! standard_id: String! entity_type: String! definition_type: String definition: String x_opencti_color: String x_opencti_order: Int! }
 
     interface StixCoreObject { ${COMMON} }
-    interface StixDomainObject { ${COMMON} }
-    interface Container { ${COMMON} ${OBJECTS_FIELD} }
-    interface Identity { ${COMMON} name: String! description: String }
-    interface Location { ${COMMON} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
-    interface ThreatActor { ${COMMON} name: String! description: String aliases: [String] }
+    interface StixDomainObject { ${SDO} }
+    interface Container { ${SDO} ${OBJECTS_FIELD} }
+    interface Identity { ${SDO} name: String! description: String }
+    interface Location { ${SDO} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
+    interface ThreatActor { ${SDO} name: String! description: String aliases: [String] }
 
-    type Report implements StixCoreObject & StixDomainObject & Container { ${COMMON} name: String! description: String report_types: [String] published: DateTime! ${OBJECTS_FIELD} }
-    type Grouping implements StixCoreObject & StixDomainObject & Container { ${COMMON} name: String! description: String context: String! ${OBJECTS_FIELD} }
-    type IntrusionSet implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime goals: [String] resource_level: String primary_motivation: String }
-    type ThreatActorGroup implements StixCoreObject & StixDomainObject & ThreatActor { ${COMMON} name: String! description: String aliases: [String] threat_actor_types: [String] }
-    type Campaign implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime objective: String }
-    type Malware implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] malware_types: [String] is_family: Boolean }
-    type Tool implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] tool_types: [String] }
-    type AttackPattern implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String aliases: [String] x_mitre_id: String }
-    type Vulnerability implements StixCoreObject & StixDomainObject { ${COMMON} name: String! description: String x_opencti_cvss_base_score: Float }
-    type Country implements StixCoreObject & StixDomainObject & Location { ${COMMON} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
-    type Sector implements StixCoreObject & StixDomainObject & Identity { ${COMMON} name: String! description: String }
-    type Organization implements StixCoreObject & StixDomainObject & Identity { ${COMMON} name: String! description: String }
+    type Report implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String report_types: [String] published: DateTime! ${OBJECTS_FIELD} }
+    type Grouping implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String context: String! ${OBJECTS_FIELD} }
+    type IntrusionSet implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime goals: [String] resource_level: String primary_motivation: String }
+    type ThreatActorGroup implements StixCoreObject & StixDomainObject & ThreatActor { ${SDO} name: String! description: String aliases: [String] threat_actor_types: [String] }
+    type Campaign implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime objective: String }
+    type Malware implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] malware_types: [String] is_family: Boolean }
+    type Tool implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] tool_types: [String] }
+    type AttackPattern implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] x_mitre_id: String }
+    type Vulnerability implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String x_opencti_cvss_base_score: Float }
+    type Country implements StixCoreObject & StixDomainObject & Location { ${SDO} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
+    type Sector implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String }
+    type Organization implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String }
 
     type StixCoreRelationship {
       id: ID! standard_id: String! entity_type: String! parent_types: [String]! relationship_type: String!
@@ -148,6 +158,8 @@
       vocabularies(category: VocabularyCategory, ${LIST_ARGS}): VocabularyConnection
       schemaRelationsTypesMapping: [StixRelationshipSchema!]!
       markingDefinitions(${LIST_ARGS}): MarkingDefinitionConnection
+      statusTemplates(first: Int, after: ID, orderBy: StatusTemplateOrdering, orderMode: OrderingMode, search: String): StatusTemplateConnection
+      statuses(first: Int, after: ID, orderMode: OrderingMode, filters: FilterGroup, search: String, scope: StatusScope): StatusConnection
     }
   `;
 
@@ -165,6 +177,10 @@
         case 'ids': case 'id': return [o.id, o.standard_id];
         case 'objectLabel': return o.labels || [];
         case 'objectMarking': return o.markings || [];
+        case 'workflow_id': case 'x_opencti_workflow_id': {
+          const st = o.status && db.statusById.get(o.status);
+          return st ? [st.id, st.template_id] : [];
+        }
         case 'createdBy': return o.createdBy ? [o.createdBy] : [];
         case 'objects': return o.objects || [];
         case 'alias': return [...(o.aliases || []), ...(o.x_opencti_aliases || [])];
@@ -280,7 +296,10 @@
       containersByObject: new Map(),
       entities: data.entities,
       relationships: data.relationships,
+      statusById: new Map((data.statuses || []).map((x) => [x.id, x])),
     };
+    const templateById = new Map((data.statusTemplates || []).map((t) => [t.id, t]));
+    const statusView = (x) => (x ? { ...x, scope: 'GLOBAL', disabled: false, template: templateById.get(x.template_id) || null } : null);
     [...data.entities, ...data.relationships, ...data.labels, ...data.markings].forEach((o) => db.byId.set(o.id, o));
     data.relationships.forEach((rl) => {
       [rl.fromId, rl.toId].forEach((id) => {
@@ -353,6 +372,7 @@
         createdBy: () => view(db.byId.get(o.createdBy)),
         objectLabel: () => (o.labels || []).map((id) => view(db.byId.get(id))),
         objectMarking: () => (o.markings || []).map((id) => view(db.byId.get(id))),
+        status: () => statusView(o.status && db.statusById.get(o.status)),
         containers: (args) => {
           const list = (db.containersByObject.get(o.id) || []).filter(typeFilter(args.entityTypes));
           return paginate(list, args, view);
@@ -432,6 +452,14 @@
         return paginate(list, args, (v) => ({ ...v, entity_type: 'Vocabulary', category: { key: v.category, description: null, entity_types: [] } }));
       },
       schemaRelationsTypesMapping: () => Object.entries(relationsMapping).map(([key, values]) => ({ key, values })),
+      statusTemplates: (args) => {
+        const q = (args.search || '').toLowerCase();
+        const list = (data.statusTemplates || []).filter((t) => !q || t.name.toLowerCase().includes(q))
+          .map((t) => ({ ...t, usages: (data.statuses || []).filter((x) => x.template_id === t.id).length }));
+        if (args.orderBy === 'name') list.sort((a, b) => (args.orderMode === 'desc' ? -1 : 1) * a.name.localeCompare(b.name));
+        return paginate(list, args, (t) => t);
+      },
+      statuses: (args) => paginate((data.statuses || []).filter((x) => engine.matchGroup(x, args.filters)).sort((a, b) => a.type.localeCompare(b.type) || a.order - b.order), args, statusView),
       markingDefinitions: (args) => paginate(data.markings.filter((m) => engine.matchGroup(m, args.filters) &&
         (!args.search || m.definition.toLowerCase().includes(args.search.toLowerCase()))), args, view),
     };

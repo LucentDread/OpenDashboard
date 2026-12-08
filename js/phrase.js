@@ -305,6 +305,10 @@
       const v = asList(c.marking);
       return neg ? `dont le marquage n’est ${v.length > 1 ? neither(v, ctx) : `pas ${joinValues(v, ctx)}`}` : `dont le marquage est ${joinValues(v, ctx)}`;
     }
+    if (c.status !== undefined) {
+      const v = asList(c.status);
+      return neg ? `dont le statut n’est ${v.length > 1 ? neither(v, ctx) : `pas ${joinValues(v, ctx)}`}` : `dont le statut est ${joinValues(v, ctx)}`;
+    }
     if (c.relatedTo) return relationClause(c, subject, ctx, trailing);
     if (c.containedIn) {
       const cn = nounOf(c.containedIn.type);

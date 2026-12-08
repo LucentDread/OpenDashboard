@@ -9,7 +9,7 @@
   const OD = (root.OD = root.OD || {});
   let app, h, $;
   const st = {
-    q: '', type: null, sort: '_score', labels: [], markings: [], authors: [], attrs: {}, since: '',
+    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '',
     items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
   };
   const L = (k) => OD.LABELS.label(k);
@@ -37,6 +37,7 @@
     const conds = [];
     if (st.labels.length) conds.push({ label: st.labels });
     if (st.markings.length) conds.push({ marking: st.markings });
+    if (st.statuses.length) conds.push({ status: st.statuses });
     if (st.authors.length) conds.push({ author: st.authors });
     // Attributs à vocabulaire (motivation, types…) : valeurs proposées par l'instance
     Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values }); });
@@ -98,7 +99,7 @@
           h('span', { class: 's-date' }, app.fmtDate(n.published || n.created || n.created_at))),
         (n.aliases || []).length ? h('span', { class: 's-alias' }, html(mark(n.aliases.join(', '), st.q))) : null,
         desc && desc !== name ? h('span', { class: 's-desc' }, html(mark(snippet(desc, st.q), st.q))) : null,
-        h('span', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip),
+        h('span', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), app.statusChip(n.status),
           (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value)),
           n.createdBy ? h('span', { class: 'chip ghost' }, n.createdBy.name) : null));
       return item;
@@ -150,11 +151,12 @@
       h('div', { class: 'd-head' },
         h('div', {}, h('span', { class: 'etype' }, n.entity_type), h('h3', {}, name)),
         h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Fermer la fiche', onclick: closeDetail }, '✕')),
-      h('div', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value))),
+      h('div', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), app.statusChip(n.status), (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value))),
       n.description ? h('p', { class: 'd-desc' }, n.description) : null,
       h('dl', { class: 'd-fields' },
         field(L('aliases'), (n.aliases || n.x_opencti_aliases || []).join(', ')),
         field(L('createdBy'), n.createdBy?.name),
+        field(L('status'), n.status?.template?.name),
         field(L('published'), n.published && app.fmtDate(n.published)),
         field(L('created'), n.created && app.fmtDate(n.created)),
         field(L('created_at'), n.created_at && app.fmtDate(n.created_at)),
@@ -207,6 +209,7 @@
     const pk = (key, kind, ph) => app.picker({ values: [], placeholder: ph, preload: true, load: (q) => app.engine.suggest(kind, { search: q }), onChange: (v) => { st[key] = v; run(); } });
     $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
     $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
+    $('#s-statuses').append(pk('statuses', 'status', 'Statuts…'));
     $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
     // Autres attributs : un filtre par champ à vocabulaire, valeurs lues dans OpenCTI (ou le mock)
     const vocab = OD.LABELS.VOCAB_FIELDS;
@@ -225,12 +228,13 @@
     renderAttrAdd();
     $('#s-attr-add').addEventListener('change', (e) => { if (e.target.value) addAttr(e.target.value); });
     $('#s-reset').addEventListener('click', () => {
-      Object.assign(st, { q: '', type: null, labels: [], markings: [], authors: [], attrs: {}, since: '' });
+      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '' });
       $('#s-attrs').replaceChildren(); renderAttrAdd();
       $('#s-q').value = ''; $('#s-since').value = '';
-      ['#s-labels', '#s-markings', '#s-authors'].forEach((s) => $(s).replaceChildren());
+      ['#s-labels', '#s-markings', '#s-statuses', '#s-authors'].forEach((s) => $(s).replaceChildren());
       $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
       $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
+    $('#s-statuses').append(pk('statuses', 'status', 'Statuts…'));
       $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
       run();
     });

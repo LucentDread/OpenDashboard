@@ -39,6 +39,7 @@
     createdBy: 'Auteur',
     objectLabel: 'Libellés',
     objectMarking: 'Marquages',
+    status: 'Statut',
   };
 
   // Champs à valeurs prises dans un vocabulaire OpenCTI → catégorie de vocabulaire

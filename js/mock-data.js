@@ -300,6 +300,35 @@
     // Favoris (bookmarks OpenCTI) de l'utilisateur fictif
     const bookmarks = ['QuartzLoader', 'Crimson Heron', 'Tidal Fox', 'CinderLock', 'Silent Quarry'].map((n) => byName[n].id);
 
+    // Workflows de statut (OpenCTI : Paramètres → Personnalisation → <type> → Workflow).
+    // Modèles par défaut d'OpenCTI ; un statut = un modèle placé à un rang dans le workflow d'un type.
+    const statusTemplates = [
+      { id: 'a1f2c3d4-0001-4000-8000-00000000st01', name: 'NEW', color: '#ff9800' },
+      { id: 'a1f2c3d4-0002-4000-8000-00000000st02', name: 'IN_PROGRESS', color: '#5c7bf5' },
+      { id: 'a1f2c3d4-0003-4000-8000-00000000st03', name: 'PENDING', color: '#b0b0b0' },
+      { id: 'a1f2c3d4-0004-4000-8000-00000000st04', name: 'TO_BE_QUALIFIED', color: '#d3a62c' },
+      { id: 'a1f2c3d4-0005-4000-8000-00000000st05', name: 'ANALYZED', color: '#4caf50' },
+      { id: 'a1f2c3d4-0006-4000-8000-00000000st06', name: 'CLOSED', color: '#607d8b' },
+    ];
+    const T = Object.fromEntries(statusTemplates.map((t) => [t.name, t.id]));
+    const WORKFLOWS = {
+      Report: ['NEW', 'IN_PROGRESS', 'ANALYZED', 'CLOSED'],
+      'Intrusion-Set': ['NEW', 'TO_BE_QUALIFIED', 'ANALYZED'],
+      Malware: ['NEW', 'IN_PROGRESS', 'ANALYZED'],
+    };
+    const statuses = [];
+    Object.entries(WORKFLOWS).forEach(([type, names], ti) => names.forEach((n, order) => statuses.push({
+      id: `b2e3f4a5-${String(ti).padStart(4, '0')}-4000-8000-${String(order).padStart(12, '0')}`, template_id: T[n], type, order: order + 1,
+    })));
+    // Tirage séparé pour ne pas déplacer le reste du jeu de données ; 1 entité sur 8 reste sans statut
+    // (créée avant la mise en place du workflow).
+    const rst = rng(5150);
+    entities.forEach((e) => {
+      const wf = statuses.filter((x) => x.type === e.entity_type);
+      if (!wf.length || rst() < 0.125) return;
+      e.status = wf[Math.floor(rst() * wf.length)].id;
+    });
+
     // Vocabulaires (listes ouvertes OpenCTI) : valeurs par défaut + valeurs utilisées dans le jeu.
     const VOCAB = {
       report_types_ov: ['threat-report', 'internal-report'],
@@ -327,7 +356,7 @@
       usages: usages[`${category}|${name}`] || 0, aliases: [], builtIn: true, order,
     })));
 
-    return { entities, relationships, labels, markings, vocabularies, bookmarks, parents: PARENTS };
+    return { entities, relationships, labels, markings, vocabularies, bookmarks, statusTemplates, statuses, parents: PARENTS };
   }
 
   OD.mockData = { build };

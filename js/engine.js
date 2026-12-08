@@ -23,6 +23,9 @@
  *   { "label": ["ransomware"], "op": "eq" }           libellés (résolus en id)
  *   { "author": ["CERT-Lumen"] }                      auteur (createdBy, résolu en id)
  *   { "marking": ["TLP:RED"], "op": "eq" }            marquage (résolu en id)
+ *   { "status": ["NEW", "IN_PROGRESS"] }               statut du workflow, par nom de modèle
+ *        (résolu en id de modèle ; OpenCTI accepte l'id de modèle comme valeur de
+ *        workflow_id et le traduit en statuts de chaque type)
  *   { "relatedTo": Requête, "relationship": ["uses"], "direction": "out" | "in" | "both" }
  *        l'entité a une relation avec un résultat de la sous-requête.
  *        relationship est facultatif. direction : "out" = l'entité est la source
@@ -132,7 +135,7 @@
     createdBy { id name entity_type }
     objectLabel { id value color }
     objectMarking { id definition x_opencti_color }
-    ... on StixDomainObject { created modified confidence }
+    ... on StixDomainObject { created modified confidence status { id template { id name color } } }
     ... on Report { name description published report_types }
     ... on Grouping { name description context }
     ... on IntrusionSet { name description aliases first_seen last_seen primary_motivation resource_level }
@@ -248,9 +251,18 @@
       identities(search: $search, first: $first, types: $types) { edges { node { id name entity_type } } } }`,
     entity: `query ODSuggestEntities($search: String, $first: Int, $types: [String]) {
       stixCoreObjects(search: $search, first: $first, types: $types) { edges { node { id entity_type representative { main } } } } }`,
+    status: `query ODSuggestStatus($search: String, $first: Int) {
+      statusTemplates(search: $search, first: $first, orderBy: name, orderMode: asc) { edges { node { id name color } } } }`,
     vocabulary: `query ODSuggestVocabulary($search: String, $first: Int, $category: VocabularyCategory) {
       vocabularies(search: $search, first: $first, category: $category) { edges { node { id name description usages } } } }`,
   };
+
+  // Modèles de statut (« NEW », « IN_PROGRESS »…) : communs à tous les types d'entité.
+  // statusTemplates n'accepte pas de filtre : on les lit tous (quelques dizaines au plus).
+  const Q_STATUS_TEMPLATES = `
+    query ODStatusTemplates($first: Int) {
+      statusTemplates(first: $first) { edges { node { id name } } }
+    }`;
 
   const Q_MARKINGS = `
     query ODMarkings($filters: FilterGroup, $first: Int) {
@@ -305,6 +317,7 @@
     if (c.label) return `libellé ${asList(c.label).join(', ')}`;
     if (c.author) return `auteur ${asList(c.author).join(', ')}`;
     if (c.marking) return `marquage ${asList(c.marking).join(', ')}`;
+    if (c.status) return `statut ${asList(c.status).join(', ')}`;
     if (c.relatedTo) return `lié à [${describeQuery(c.relatedTo)}]${c.relationship ? ` via ${asList(c.relationship).join('/')}` : ''}${c.direction && c.direction !== 'both' ? ` (${c.direction === 'out' ? 'sortante' : 'entrante'})` : ''}`;
     if (c.containedIn) return `contenu dans [${describeQuery(c.containedIn)}]`;
     if (c.contains) return `contient [${describeQuery(c.contains)}]`;
@@ -454,6 +467,16 @@
         const ids = data.markingDefinitions.edges.map((e) => e.node.id);
         this.done(ctx, s, ids.length, ids.length < names.length ? 'marquage introuvable' : null);
         return { filter: this.idFilter('objectMarking', ids, c.op === 'not_eq' || c.negate) };
+      }
+
+      if (c.status) {
+        const names = asList(c.status);
+        const s = this.step(ctx, 'lookup', `Statuts : ${names.join(', ')}`);
+        const data = await this.gql(ctx, Q_STATUS_TEMPLATES, { first: 500 }, 'Résolution statuts');
+        const wanted = new Set(names.map((x) => String(x).toLowerCase()));
+        const ids = data.statusTemplates.edges.map((e) => e.node).filter((t) => wanted.has(t.name.toLowerCase())).map((t) => t.id);
+        this.done(ctx, s, ids.length, ids.length < names.length ? 'statut introuvable' : null);
+        return { filter: this.idFilter('workflow_id', ids, c.op === 'not_eq' || c.negate) };
       }
 
       if (c.author) {
@@ -621,7 +644,7 @@
 
     /**
      * Valeurs existantes en base pour les listes dynamiques, comme l'UI OpenCTI.
-     * kind : label | marking | author | entity | vocabulary. Renvoie [{ value, label, color?, hint? }].
+     * kind : label | marking | status | author | entity | vocabulary. Renvoie [{ value, label, color?, hint? }].
      */
     async suggest(kind, { search = '', types = null, category = null } = {}) {
       if (!this._suggest) this._suggest = new Map();
@@ -636,6 +659,7 @@
       const map = {
         label: (n) => ({ value: n.value, label: n.value, color: n.color }),
         marking: (n) => ({ value: n.definition, label: n.definition, color: n.x_opencti_color }),
+        status: (n) => ({ value: n.name, label: n.name, color: n.color }),
         author: (n) => ({ value: n.name, label: n.name, hint: n.entity_type }),
         entity: (n) => ({ value: n.representative?.main, label: n.representative?.main, hint: n.entity_type }),
         vocabulary: (n) => ({ value: n.name, label: n.name, hint: n.usages ? `${n.usages} usage${n.usages > 1 ? 's' : ''}` : null }),
@@ -697,6 +721,7 @@
     author: { label: L('createdBy'), get: (n) => [n.createdBy?.name || '(aucun)'] },
     label: { label: L('objectLabel'), get: (n) => (n.objectLabel?.length ? n.objectLabel.map((l) => l.value) : ['(aucun)']) },
     marking: { label: L('objectMarking'), get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
+    status: { label: L('status'), get: (n) => [n.status?.template?.name || '(aucun)'] },
     report_types: { label: L('report_types'), get: (n) => (n.report_types?.length ? n.report_types : ['(aucun)']) },
     motivation: { label: L('primary_motivation'), get: (n) => [n.primary_motivation || '(aucune)'] },
     resource_level: { label: L('resource_level'), get: (n) => [n.resource_level || '(n/a)'] },

@@ -234,6 +234,7 @@
     if (out.label !== undefined && !asList(out.label).length) return null;
     if (out.author !== undefined && !asList(out.author).length) return null;
     if (out.marking !== undefined && !asList(out.marking).length) return null;
+    if (out.status !== undefined && !asList(out.status).length) return null;
     return out;
   }
 
@@ -468,6 +469,7 @@
     ['Libellé', 'Porte un ou plusieurs libellés', () => ({ label: [] })],
     ['Auteur', 'Créé par une organisation', () => ({ author: [] })],
     ['Marquage', 'TLP ou autre marquage', () => ({ marking: [] })],
+    ['Statut', 'Étape du workflow (NEW, IN_PROGRESS…)', () => ({ status: [] })],
     ['Lié à…', 'A une relation avec le résultat d’une sous-requête', () => ({ relatedTo: { type: 'Malware', where: { all: [{ field: 'name', op: 'eq', value: '' }] } }, relationship: [] })],
     ['Contenu dans…', 'Figure dans un rapport / conteneur filtré', () => ({ containedIn: { type: 'Report', where: { all: [{ field: 'name', op: 'contains', value: '' }] } } })],
     ['Contient…', 'Conteneur qui contient le résultat d’une sous-requête', () => ({ contains: { type: 'Intrusion-Set', where: { all: [] } } })],
@@ -521,6 +523,7 @@
       label: ['libellé', 'choisir des libellés…', (q) => engine.suggest('label', { search: q })],
       author: ['auteur', 'choisir des auteurs…', (q) => engine.suggest('author', { search: q })],
       marking: ['marquage', 'choisir des marquages…', (q) => engine.suggest('marking', { search: q })],
+      status: ['statut', 'choisir des statuts…', (q) => engine.suggest('status', { search: q })],
     };
     for (const [key, [kind, ph, load]] of Object.entries(DYN)) {
       if (c[key] !== undefined) {
@@ -616,16 +619,25 @@
     return cls ? h('span', { class: `tlp ${cls}` }, d) : h('span', { class: 'chip' }, m.definition);
   }
 
+  // Statut du workflow, en pastille de la couleur du modèle (comme dans OpenCTI).
+  function statusChip(status) {
+    const t = status && status.template;
+    if (!t) return null;
+    return h('span', { class: 'chip status', style: t.color ? `--st:${t.color}` : null, title: L('status') }, t.name);
+  }
+
   function resultsTable(items, limit, compact) {
     if (!items.length) return h('div', { class: 'empty' }, 'Aucune entité ne correspond.');
     const rows = items.slice(0, limit);
     const showPublished = items.some((n) => n.published);
+    const showStatus = items.some((n) => n.status);
     const table = h('table', {},
       h('thead', {}, h('tr', {},
         h('th', {}, L('name')), h('th', {}, L('entity_type')),
         compact ? null : h('th', {}, L('createdBy')),
         compact ? null : h('th', {}, L('objectLabel')),
         h('th', {}, L('objectMarking')),
+        showStatus ? h('th', {}, L('status')) : null,
         compact ? null : h('th', {}, L(showPublished ? 'published' : 'created')))),
       h('tbody', {}, rows.map((n) => h('tr', {},
         h('td', { class: 'name' }, n.name || n.representative?.main,
@@ -634,6 +646,7 @@
         compact ? null : h('td', {}, n.createdBy?.name || '—'),
         compact ? null : h('td', {}, h('div', { class: 'chips' }, (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value)))),
         h('td', {}, h('div', { class: 'chips' }, (n.objectMarking || []).map(tlpChip))),
+        showStatus ? h('td', {}, statusChip(n.status) || '—') : null,
         compact ? null : h('td', { class: 'date' }, fmtDate(showPublished ? n.published || n.created : n.created || n.created_at))))));
     const wrap = h('div', {}, table);
     if (items.length > limit) wrap.append(h('div', { class: 'empty' }, `… et ${items.length - limit} autre(s)`));
@@ -818,7 +831,7 @@
   const app = {
     openctiLink,
     h, $, $$, store, clone, toast, copy, picker, sel, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
-    resultsTable, tlpChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
+    resultsTable, tlpChip, statusChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
     currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,
     exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(); go('explorateur'); runExplorer(); },
   };
