@@ -7,6 +7,7 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **Déplacer les conditions** du constructeur de requêtes : glisser-déposer par la poignée ⠿ ou menu ⇅ (monter, descendre, vers un groupe, sortir du groupe, nouveau groupe), à l’intérieur d’un même bloc de requête.
 - **Statut du workflow** (rapports, et tout type pour lequel un workflow est configuré dans OpenCTI) :
   - condition « Statut » dans le constructeur de requêtes (`{ "status": ["NEW", "IN_PROGRESS"] }`, exclusion possible). Les noms de modèles sont résolus en identifiants de modèle et envoyés sur `workflow_id` : un même filtre couvre les statuts de tous les types ;
   - filtre « Statuts » dans la Recherche, statut affiché sur les résultats, la fiche entité et les tableaux de résultats ;

@@ -166,6 +166,13 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 | `contains` | le conteneur contient un résultat d’une sous-requête | `objects` |
 | `all` / `any` | ET / OU, imbriquables | `FilterGroup` |
 
+**Réorganiser les conditions.** Chaque condition se déplace à l’intérieur de son bloc de requête :
+
+- **glisser-déposer** par sa poignée ⠿, entre deux conditions ou sur la barre d’un groupe pour l’y ajouter à la fin ;
+- **menu ⇅** (souris, clavier, tablette) : *Monter*, *Descendre*, *Vers le groupe n*, *Sortir du groupe*, *Nouveau groupe* (met la condition dans un groupe « au moins une »).
+
+Un groupe vidé par un déplacement disparaît. Une condition ne passe pas d’un bloc à une sous-requête « Lié à… / Contenu dans… / Contient… » : elle porte sur le type de son bloc, et en changer reviendrait à changer son sens.
+
 Chaque condition accepte `"negate": true` (exclure). Exemple, la requête de l’introduction :
 
 ```json

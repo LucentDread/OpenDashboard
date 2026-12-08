@@ -456,23 +456,152 @@
         h('span', { class: 'verb' }, verb),
         sel(types, q.type, (v) => { q.type = v; renderBuilder(); }, { 'aria-label': 'Type d’entité' }),
         h('input', { type: 'text', value: q.search || '', placeholder: 'mot-clé (facultatif)', 'aria-label': 'Recherche plein texte', oninput: (e) => { q.search = e.target.value; syncDraft(); } })),
-      renderGroup(q.where, true, q.type));
+      renderGroup(q.where, true, q.type, { groups: [] }));
   }
 
-  function renderGroup(g, isRoot, ctxType) {
+  // ---------------------------------------------------------------------------
+  // Déplacement des conditions (glisser-déposer et menu « Déplacer »), à l'intérieur
+  // d'un même bloc de requête : une condition porte sur le type de ce bloc.
+  // qctx = { groups: [{ g, list, label }] } : groupes de ce bloc, dans l'ordre d'affichage.
+  // ---------------------------------------------------------------------------
+  let dragging = null; // { list, i, item, qctx }
+  const groupList = (g) => g.all || g.any;
+  /** list est-elle la liste du groupe item ou d'un de ses sous-groupes (même bloc) ? */
+  function inside(item, list) {
+    if (!isGroup(item)) return false;
+    const l = groupList(item);
+    return l === list || l.some((c) => inside(c, list));
+  }
+  function moveCond(from, i, to, j) {
+    const item = from[i];
+    if (inside(item, to)) { toast('Un groupe ne peut pas être déplacé dans lui-même'); return false; }
+    from.splice(i, 1);
+    if (from === to && j > i) j--;
+    to.splice(Math.max(0, Math.min(j, to.length)), 0, item);
+    // Le groupe d'origine vidé par ce déplacement disparaît (pas les groupes vides créés exprès).
+    if (!from.length && from !== to) {
+      const parent = parentOfList(draft, from);
+      if (parent) parent.splice(parent.findIndex((c) => isGroup(c) && groupList(c) === from), 1);
+    }
+    renderBuilder();
+    return true;
+  }
+  /** Liste qui contient le groupe dont la liste est `list` (recherche dans toute la requête). */
+  function parentOfList(q, list) {
+    const walk = (l) => {
+      for (const c of l) {
+        if (isGroup(c)) { if (groupList(c) === list) return l; const r = walk(groupList(c)); if (r) return r; }
+        for (const k of ['relatedTo', 'containedIn', 'contains']) {
+          if (c[k] && c[k].where && isGroup(c[k].where)) { const r = walk(groupList(c[k].where)); if (r) return r; }
+        }
+      }
+      return null;
+    };
+    return isGroup(q.where) ? walk(groupList(q.where)) : null;
+  }
+  function clearDropMarks() { $$('.drop-before, .drop-after, .drop-into').forEach((e) => e.classList.remove('drop-before', 'drop-after', 'drop-into')); }
+
+  /** Poignée, menu Déplacer et cibles de dépôt d'une condition rendue. */
+  function decorateCond(el, list, i, qctx, parentList) {
+    const row = el.querySelector('.cond-row');
+    const handle = h('span', { class: 'cond-drag', draggable: 'true', title: 'Glisser pour déplacer (dans ce bloc)', 'aria-hidden': 'true' }, '⠿');
+    handle.addEventListener('dragstart', (e) => {
+      dragging = { list, i, item: list[i], qctx };
+      e.dataTransfer.effectAllowed = 'move';
+      e.dataTransfer.setData('text/plain', 'condition');
+      e.dataTransfer.setDragImage(el, 16, 16);
+      requestAnimationFrame(() => el.classList.add('dragging'));
+    });
+    handle.addEventListener('dragend', () => { dragging = null; el.classList.remove('dragging'); clearDropMarks(); });
+    el.addEventListener('dragover', (e) => {
+      // Le premier élément concerné (le plus profond) décide ; ses ancêtres ne font rien.
+      if (!dragging || dragging.qctx !== qctx || e.odHandled) return;
+      e.odHandled = true;
+      if (dragging.item === list[i] || inside(dragging.item, list)) { clearDropMarks(); return; }
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      const after = e.clientY > r.top + r.height / 2;
+      clearDropMarks();
+      el.classList.add(after ? 'drop-after' : 'drop-before');
+    });
+    el.addEventListener('drop', (e) => {
+      if (!dragging || dragging.qctx !== qctx || !el.matches('.drop-before, .drop-after')) return;
+      e.preventDefault(); e.stopPropagation();
+      const after = el.classList.contains('drop-after');
+      const d = dragging; dragging = null; clearDropMarks();
+      moveCond(d.list, d.i, list, i + (after ? 1 : 0));
+    });
+    row.prepend(handle);
+    row.querySelector('.x').before(moveMenu(list, i, qctx, parentList));
+  }
+
+  function moveMenu(list, i, qctx, parentList) {
+    const wrap = h('div', { class: 'addmenu' });
+    const btn = h('button', { type: 'button', class: 'btn small ghost', 'aria-expanded': 'false', 'aria-label': 'Déplacer la condition', title: 'Déplacer' }, '⇅');
+    const menu = h('div', { class: 'addmenu-list right', role: 'menu', hidden: true });
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const open = menu.hidden; closeMenus();
+      // construit à l'ouverture : tous les groupes du bloc sont alors connus
+      if (open) menu.replaceChildren(...moveActions(list, i, qctx, parentList).map(([title, sub, fn]) => h('button', { type: 'button', role: 'menuitem', onclick: () => { closeMenus(); fn(); } }, h('b', {}, title), sub ? h('small', {}, sub) : null)));
+      menu.hidden = !open; btn.setAttribute('aria-expanded', String(open));
+    });
+    wrap.append(btn, menu);
+    return wrap;
+  }
+  function moveActions(list, i, qctx, parentList) {
+    const item = list[i];
+    const acts = [];
+    if (i > 0) acts.push(['Monter', '', () => moveCond(list, i, list, i - 1)]);
+    if (i < list.length - 1) acts.push(['Descendre', '', () => moveCond(list, i, list, i + 2)]);
+    if (parentList) {
+      const at = parentList.findIndex((c) => isGroup(c) && groupList(c) === list);
+      acts.push(['Sortir du groupe', 'Juste après lui', () => moveCond(list, i, parentList, at + 1)]);
+    }
+    for (const t of qctx.groups) {
+      if (t.list === list || inside(item, t.list)) continue;
+      acts.push([`Vers ${t.label}`, `${t.list.length} condition${t.list.length > 1 ? 's' : ''}`, () => moveCond(list, i, t.list, t.list.length)]);
+    }
+    acts.push(['Nouveau groupe', 'Mettre cette condition dans un groupe « au moins une »', () => { list.splice(i, 1, { any: [item] }); renderBuilder(); }]);
+    return acts;
+  }
+
+  function renderGroup(g, isRoot, ctxType, qctx, parentList) {
     const key = g.all ? 'all' : 'any';
     const list = g[key];
     const seg = h('div', { class: 'seg', role: 'group', 'aria-label': 'Combinaison' },
       h('button', { type: 'button', 'aria-pressed': String(key === 'all'), onclick: () => { if (key !== 'all') { g.all = g.any; delete g.any; renderBuilder(); } } }, 'Toutes'),
       h('button', { type: 'button', 'aria-pressed': String(key === 'any'), onclick: () => { if (key !== 'any') { g.any = g.all; delete g.all; renderBuilder(); } } }, 'Au moins une'));
+    const n = qctx.groups.length;
+    qctx.groups.push({ g, list, label: isRoot ? 'le niveau principal' : `le groupe ${n} (${key === 'all' ? 'toutes' : 'au moins une'})` });
     const kids = h('div', { class: `children${key === 'any' ? ' or' : ''}` },
-      list.map((c, i) => renderCond(c, list, i, ctxType)));
-    return h('div', { class: 'group' },
+      list.map((c, i) => {
+        const el = renderCond(c, list, i, ctxType, qctx);
+        decorateCond(el, list, i, qctx, isRoot ? null : parentList);
+        return el;
+      }));
+    const box = h('div', { class: 'group' },
       h('div', { class: 'group-bar' },
         list.length > 1 || !isRoot ? seg : null,
         h('span', { class: 'hint' }, list.length ? (key === 'all' ? 'des conditions suivantes' : 'des conditions suivantes') : (isRoot ? 'Aucune condition : toutes les entités du type.' : 'Groupe vide.')),
         addMenu(list)),
       list.length ? kids : null);
+    // Dépôt sur le groupe lui-même (vide ou barre du groupe) : à la fin de sa liste.
+    box.addEventListener('dragover', (e) => {
+      if (!dragging || dragging.qctx !== qctx || e.odHandled) return;
+      e.odHandled = true;
+      if (inside(dragging.item, list) || (dragging.list === list && dragging.i === list.length - 1)) { clearDropMarks(); return; }
+      e.preventDefault();
+      clearDropMarks(); box.classList.add('drop-into');
+    });
+    box.addEventListener('dragleave', (e) => { if (!box.contains(e.relatedTarget)) box.classList.remove('drop-into'); });
+    box.addEventListener('drop', (e) => {
+      if (!dragging || dragging.qctx !== qctx || !box.classList.contains('drop-into')) return;
+      e.preventDefault(); e.stopPropagation();
+      const d = dragging; dragging = null; clearDropMarks();
+      moveCond(d.list, d.i, list, list.length);
+    });
+    return box;
   }
 
   const ADD_ITEMS = [
@@ -516,9 +645,9 @@
     return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!c.negate, onchange: (e) => { c.negate = e.target.checked; syncDraft(); } }), label);
   }
 
-  function renderCond(c, list, i, ctxType) {
+  function renderCond(c, list, i, ctxType, qctx) {
     if (isGroup(c)) {
-      return h('div', { class: 'cond' }, h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, 'groupe'), removeBtn(list, i)), renderGroup(c, false, ctxType));
+      return h('div', { class: 'cond' }, h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, 'groupe'), removeBtn(list, i)), renderGroup(c, false, ctxType, qctx, list));
     }
     if (c.field) {
       const editor = valueEditor(c, ctxType);
