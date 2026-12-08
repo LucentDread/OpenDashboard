@@ -15,6 +15,9 @@
  *   --jusqua <h>         fin de la fenêtre (même format). Défaut : maintenant.
  *   --utilisateur <nom>  ne retenir que les changements faits par cet utilisateur (nom affiché dans OpenCTI)
  *   --forcer             restaurer même si le statut a encore changé après la fenêtre
+ *   --statut-initial <NOM>  statut à remettre quand l'historique n'a aucun changement de statut
+ *                        avant la fenêtre (statut posé à la création, qui n'est pas historisé).
+ *                        Ex. --statut-initial NEW. Sans cette option, ces rapports sont ignorés.
  *   --appliquer          écrire les statuts (sinon : simulation)
  *   --journal <fichier>  CSV de ce qui est fait (défaut : restaurer-statuts-<date>.csv)
  *
@@ -24,7 +27,8 @@
  *   script lit son historique, prend le premier changement de statut de la fenêtre, puis le
  *   changement de statut juste avant : son nouveau statut est l'ancien statut à restaurer.
  *   Si aucun changement antérieur n'existe (statut posé à la création, ou jamais changé
- *   avant), l'ancien statut est inconnu : le rapport est listé et laissé tel quel.
+ *   avant), l'ancien statut est inconnu : le rapport est listé et laissé tel quel, sauf avec
+ *   --statut-initial.
  *
  * Le jeton est lu dans OPENCTI_TOKEN (jamais en argument, pour qu'il ne reste pas dans
  * l'historique du shell). Node 18 ou plus.
@@ -45,6 +49,7 @@ const TOKEN = process.env.OPENCTI_TOKEN;
 const APPLY = flag('--appliquer');
 const FORCE = flag('--forcer');
 const USER = opt('--utilisateur');
+const INITIAL = opt('--statut-initial');
 if (!URL_ || !TOKEN) {
   console.error('Usage : OPENCTI_TOKEN=… node tools/restaurer-statuts.js --url http://hôte:port [--depuis HH:MM] [--appliquer]');
   process.exit(2);
@@ -163,6 +168,8 @@ const fmt = (d) => d.toLocaleString('fr-FR');
   const byName = new Map(statuses.map((s) => [s.template?.name?.toLowerCase(), s]));
   if (!statuses.length) { console.error('Aucun statut de workflow pour les rapports : rien à restaurer.'); process.exit(1); }
   console.log(`Statuts des rapports : ${statuses.sort((a, b) => a.order - b.order).map((s) => s.template?.name).join(', ')}`);
+  if (INITIAL && !byName.has(INITIAL.toLowerCase())) { console.error(`--statut-initial : « ${INITIAL} » n’est pas un statut des rapports.`); process.exit(2); }
+  if (INITIAL) console.log(`Statut supposé à la création (rapports sans changement antérieur) : ${byName.get(INITIAL.toLowerCase()).template.name}`);
 
   // 2. rapports modifiés depuis le début de la fenêtre (tout changement met à jour updated_at)
   const reports = await all(Q_REPORTS, fg([{ key: 'updated_at', values: [SINCE.toISOString()], operator: 'gte' }]), 'reports');
@@ -179,19 +186,20 @@ const fmt = (d) => d.toLocaleString('fr-FR');
     if (!inWindow.length) return;
     const first = inWindow[inWindow.length - 1]; // le plus ancien de la fenêtre
     const lastInWindow = inWindow[0];
-    const before = changes.find((c) => c.at < first.at);
+    const found = changes.find((c) => c.at < first.at);
+    const before = found || (INITIAL ? { name: byName.get(INITIAL.toLowerCase()).template.name, assumed: true } : null);
     const current = r.status?.template?.name ?? null;
     const later = changes.filter((c) => c.at > lastInWindow.at);
     const row = {
       id: r.id, name: r.name, current, set: lastInWindow.name, user: lastInWindow.user, at: lastInWindow.at,
       previous: before ? before.name : null, action: '', note: '',
     };
-    if (!before) { row.action = 'ignoré'; row.note = 'ancien statut inconnu (aucun changement de statut avant la fenêtre)'; }
+    if (!before) { row.action = 'ignoré'; row.note = 'ancien statut inconnu (aucun changement de statut avant la fenêtre ; voir --statut-initial)'; }
     else if (later.length && !FORCE) { row.action = 'ignoré'; row.note = `statut changé de nouveau après la fenêtre (${later[0].name}, ${later[0].user}) ; --forcer pour restaurer quand même`; }
     else if (current && current.toLowerCase() === before.name.toLowerCase()) { row.action = 'déjà bon'; }
     else if (before.name === 'nothing') { row.action = 'ignoré'; row.note = 'le rapport n’avait pas de statut'; }
     else if (!byName.has(before.name.toLowerCase())) { row.action = 'ignoré'; row.note = `statut « ${before.name} » absent du workflow des rapports`; }
-    else { row.action = 'à restaurer'; row.statusId = byName.get(before.name.toLowerCase()).id; }
+    else { row.action = 'à restaurer'; row.statusId = byName.get(before.name.toLowerCase()).id; if (before.assumed) row.note = 'statut initial supposé (--statut-initial)'; }
     plan.push(row);
   });
   plan.sort((a, b) => a.name.localeCompare(b.name, 'fr'));
@@ -200,7 +208,7 @@ const fmt = (d) => d.toLocaleString('fr-FR');
   const count = (a) => plan.filter((p) => p.action === a).length;
   const byTransition = new Map();
   for (const p of plan.filter((x) => x.action === 'à restaurer')) {
-    const k = `${p.current ?? '—'} → ${p.previous}`;
+    const k = `${p.current ?? '—'} → ${p.previous}${p.note.startsWith('statut initial') ? ' (statut initial supposé)' : ''}`;
     byTransition.set(k, (byTransition.get(k) || 0) + 1);
   }
   const byWho = new Map();
@@ -211,6 +219,9 @@ const fmt = (d) => d.toLocaleString('fr-FR');
   console.log(`  à restaurer : ${count('à restaurer')} · déjà bons : ${count('déjà bon')} · ignorés : ${count('ignoré')}`);
   [...byTransition].forEach(([k, n]) => console.log(`    ${k} : ${n}`));
   const ignored = plan.filter((p) => p.action === 'ignoré');
+  const reasons = new Map();
+  for (const p of ignored) { const k = p.note.replace(/ \(.*$/, '').replace(/« .* »/, '« … »'); reasons.set(k, (reasons.get(k) || 0) + 1); }
+  [...reasons].forEach(([k, n]) => console.log(`    ignorés, ${k} : ${n}`));
   if (ignored.length) {
     console.log('\nIgnorés :');
     ignored.slice(0, 50).forEach((p) => console.log(`  - ${p.name} (${p.id}) : ${p.note}`));
