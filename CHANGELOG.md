@@ -36,6 +36,7 @@
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
 
 ### Corrections
+- Carte et répartitions par entité liée : « Compter » devient **« Nombre affiché pour chaque pays / valeur »**, avec des choix explicites (nombre de rapports qui citent une relation vers ce pays, nombre de relations citées, autre calcul avancé), sans répéter les réglages du lien. « Pays à colorer » devient « Pays affichés : leur lien avec les résultats ».
 - **Compter : leurs liens** sur une carte ou une répartition par entité liée : le réglage reprend désormais le lien de la répartition, au lieu de « relations des résultats », qui donnait 0 pour des rapports. Sur la carte, la mesure ne pondérait plus chaque rapport par l’ensemble de ses pays : avec le même lien, elle compte les relations citées vers chaque pays. Avertissement « aucun lien trouvé » quand la mesure vaut 0 partout.
 - Échap dans une liste à bulles de l’éditeur de widget fermait tout l’éditeur.
 - Recherche dans les marquages (et les statuts) : sans effet sur une vraie instance ; la liste est maintenant filtrée dans le navigateur.

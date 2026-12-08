@@ -310,7 +310,15 @@ Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barre
 | contenus dans les résultats | les rapports filtrés qui contiennent le pays | pays mentionnés dans les rapports |
 | les résultats eux-mêmes | 1 par pays de la requête (ou ses liens, avec « Compter : leurs liens ») | requête sur des pays |
 
-Avec « pays au bout des relations citées », la carte compte par défaut les **rapports** qui citent une relation vers le pays : c’est le même nombre que « rapports qui contiennent ce pays » dans OpenCTI quand chaque pays cité est la cible d’une relation. **Compter : leurs liens** reprend alors le même lien et compte les **relations citées** : deux modes opératoires qui ciblent la France dans un même rapport comptent 2, et une relation citée dans trois rapports compte 3. Le widget signale « ⚠ aucun lien trouvé » quand le réglage de « Compter » ne trouve aucun lien.
+L’éditeur de la carte pose deux questions :
+
+1. **Pays affichés** : leur lien avec les résultats (tableau ci-dessus).
+2. **Nombre affiché pour chaque pays** : par exemple, pour « pays au bout des relations citées » :
+   - *nombre de rapports qui citent une relation « targets » vers ce pays* (par défaut). C’est le même nombre que « rapports qui contiennent ce pays » dans OpenCTI quand chaque pays cité est la cible d’une relation ;
+   - *nombre de relations vers ce pays citées dans les rapports* : deux modes opératoires qui ciblent la France dans un même rapport comptent 2, et une relation citée dans trois rapports compte 3 ;
+   - *autre calcul (avancé)* : chaque rapport pèse son nombre de liens d’un autre genre (ex. nombre de malwares qu’il contient).
+
+Les répartitions par entité liée posent la même question (« Nombre affiché pour chaque valeur »). Le widget signale « ⚠ aucun lien trouvé » quand le calcul avancé ne trouve aucun lien.
 
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
 

@@ -775,14 +775,55 @@
     return { kind: 'links', via: 'related', direction: 'out', relationship: [], targetType: '' };
   }
 
+  /** Le widget répartit-il par entité liée (carte, « Répartir par : entité liée… ») ? → dimension, sinon null */
+  function linkedDim(w) {
+    const p = w.params;
+    if (w.type === 'map') return ['contained', 'containedRel', 'self'].includes(p.attribute) ? p.attribute : 'related';
+    return ['related', 'container', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : null;
+  }
+  const sameMeasure = (w) => {
+    const p = w.params, m = p.measure, d = defaultMeasure(w);
+    return !!m && m.kind === 'links' && m.via === d.via && (m.end || 'to') === (d.end || 'to') && (m.direction || 'out') === (d.direction || 'out')
+      && asList(m.relationship).join() === asList(d.relationship).join() && (m.targetType || '') === (d.targetType || '');
+  };
+
   function measureEditor(w) {
     const p = w.params;
     const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
     const S = app.noun(src);
+    const dim = linkedDim(w);
+    // Répartition par entité liée (dont la carte) : une seule question, « quel nombre pour chaque pays / valeur ? »
+    if (dim) {
+      const map = w.type === 'map';
+      const it = map ? 'ce pays' : 'cette valeur';
+      const rel = asList((dim === 'related' ? p.related : p.linked)?.relationship)[0];
+      const relTxt = rel ? `une relation « ${rel} »` : 'une relation';
+      const itemsLabel = {
+        containedRel: `nombre de ${S} qui citent ${relTxt} vers ${it}`,
+        contained: `nombre de ${S} qui contiennent ${it}`,
+        container: `nombre de ${S} cités dans ${map ? 'ce pays' : 'ce conteneur'}`,
+        related: `nombre de ${S} reliés à ${it}`,
+        self: '1 par pays de la requête',
+      }[dim];
+      const opts = [['items', itemsLabel]];
+      if (dim === 'containedRel') opts.push(['same', `nombre de relations vers ${it} citées dans les ${S} (une relation citée dans 3 ${S} compte 3)`]);
+      opts.push(['advanced', 'autre calcul (avancé)…']);
+      const cur = !p.measure ? 'items' : sameMeasure(w) && dim === 'containedRel' ? 'same' : 'advanced';
+      if (cur !== 'advanced') {
+        return h('label', { class: 'field' }, h('span', {}, map ? 'Nombre affiché pour chaque pays' : 'Nombre affiché pour chaque valeur'),
+          app.sel(opts, cur, (v) => {
+            if (v === 'items') delete p.measure;
+            else if (v === 'same') p.measure = defaultMeasure(w);
+            else p.measure = { kind: 'links', via: dim === 'containedRel' ? 'contained' : 'containedRel', relationship: [], end: 'to', targetType: '' };
+            renderEditor();
+          }, { 'aria-label': 'Nombre affiché' }));
+      }
+    }
     const kind = p.measure && p.measure.kind === 'links' ? 'links' : 'items';
-    const head = h('label', { class: 'field' }, h('span', {}, 'Compter'),
-      app.sel([['items', `les résultats (${S})`], ['links', 'leurs liens (relations, conteneurs, contenu)…']], kind, (v) => {
-        p.measure = v === 'links' ? defaultMeasure(w) : undefined; renderEditor();
+    const head = h('label', { class: 'field' }, h('span', {}, dim ? 'Nombre affiché : autre calcul (avancé)' : 'Compter'),
+      app.sel([['items', dim ? 'revenir au calcul simple' : `les résultats (${S})`], ['links', dim ? 'chaque résultat pèse son nombre de liens…' : 'leurs liens (relations, conteneurs, contenu)…']], kind, (v) => {
+        if (v === 'links') p.measure = defaultMeasure(w); else delete p.measure;
+        renderEditor();
       }, { 'aria-label': 'Compter' }));
     if (kind !== 'links') return head;
     const m = p.measure;
@@ -815,7 +856,6 @@
         : via === 'containedRel' ? `Chaque résultat (conteneur) compte pour le nombre de relations qu’il cite${rel.replace(' par', ' de type')} vers des ${what}.`
           : `Chaque résultat (conteneur) compte pour le nombre de ${what} qu’il contient.`;
     // Même lien que la dimension (ex. carte « pays au bout des relations citées » + Compter ces relations)
-    const dim = w.type === 'map' ? (['contained', 'containedRel', 'self'].includes(p.attribute) ? p.attribute : 'related') : p.attribute;
     const same = dim === via && (via !== 'containedRel' || ((m.end || 'to') === (p.linked?.end || 'to') && asList(m.relationship).join() === asList(p.linked?.relationship).join()));
     const sameNote = !same ? null : h('div', { class: 'note' }, via === 'containedRel'
       ? 'Même lien que la répartition : chaque valeur compte les relations citées (une relation citée dans trois rapports compte trois fois), au lieu du nombre de rapports. Ex. : deux modes opératoires qui ciblent la France dans un même rapport comptent 2.'
@@ -876,7 +916,7 @@
       if (w.type === 'map') {
         const isLoc = (w.dataSelection[0]?.query.type || '') === 'Country';
         const mapAttr = ['self', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : 'related';
-        parts.push(fieldWrap('Pays à colorer', app.sel([
+        parts.push(fieldWrap('Pays affichés : leur lien avec les résultats', app.sel([
           ['related', 'Pays liés aux résultats par une relation (dans toute la plateforme)'],
           ['containedRel', 'Pays au bout des relations citées dans les résultats (rapports…)'],
           ['contained', 'Pays contenus dans les résultats (rapports…)'],
@@ -887,11 +927,12 @@
         })));
         if (mapAttr === 'related') parts.push(relatedEditor(w, { fixedTarget: 'Country' }));
         if (mapAttr === 'containedRel') parts.push(containedRelEditor(w, { fixedTarget: 'Country' }));
+        // Quels pays (le nombre se choisit plus bas, dans « Nombre affiché pour chaque pays »)
         const help = {
-          related: 'Chaque pays compte les résultats qui lui sont reliés, d’après toutes les relations de la plateforme (pas seulement celles des rapports).',
-          containedRel: 'Chaque pays compte les résultats (rapports…) qui citent une relation vers ce pays, par exemple « mode opératoire → cible → pays » : seules les relations présentes dans les rapports filtrés comptent.',
-          contained: 'Chaque pays compte les résultats (rapports…) qui le contiennent.',
-          self: 'Chaque pays de la requête compte pour 1 (ou pour son nombre de liens, avec « Compter : leurs liens »).',
+          related: 'Les pays reliés aux résultats par une relation, d’après toutes les relations de la plateforme.',
+          containedRel: 'Les pays au bout d’une relation (ex. mode opératoire → targets → pays) que citent les rapports filtrés. Les relations du reste de la plateforme sont ignorées.',
+          contained: 'Les pays que contiennent les rapports filtrés.',
+          self: 'Les pays renvoyés par la requête elle-même.',
         }[mapAttr];
         parts.push(h('p', { class: 'muted', style: 'margin:0' }, help));
         if (isLoc && mapAttr !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « Les résultats eux-mêmes ».'));
