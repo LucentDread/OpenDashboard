@@ -274,6 +274,7 @@ js/opencti-relations.js  table des relations OpenCTI 6.7.7 (générée, repli ho
 vendor/               graphql-js 16.9.0 (mock), polices IBM Plex (OFL), fond de carte (Natural Earth)
 tools/serve.js        mini-serveur + relais /graphql (production facultative)
 tools/opencti-local/  OpenCTI 6.7.7 en Docker + chargement du jeu du mock (tests)
+tools/restaurer-statuts.js  remet aux rapports leur statut d’avant une fenêtre de temps, d’après l’historique (simulation par défaut)
 tools/                générateurs (artefact, vendor, polices, carte, relations, archive de release)
 tests/                tests du moteur, des tableaux de bord, de la recherche, de la temporalité et des phrases
 ```
