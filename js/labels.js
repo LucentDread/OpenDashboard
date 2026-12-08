@@ -40,6 +40,7 @@
     objectLabel: 'Libellés',
     objectMarking: 'Marquages',
     status: 'Statut',
+    content: 'Contenu principal',
   };
 
   // Champs à valeurs prises dans un vocabulaire OpenCTI → catégorie de vocabulaire

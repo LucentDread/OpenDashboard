@@ -7,10 +7,17 @@
   - condition « Statut » dans le constructeur de requêtes (`{ "status": ["NEW", "IN_PROGRESS"] }`, exclusion possible). Les noms de modèles sont résolus en identifiants de modèle et envoyés sur `workflow_id` : un même filtre couvre les statuts de tous les types ;
   - filtre « Statuts » dans la Recherche, statut affiché sur les résultats, la fiche entité et les tableaux de résultats ;
   - widgets : répartition par statut, attribut « Statut ».
+- **Texte dans la description et le contenu principal** (onglet Contenu d’OpenCTI) :
+  - constructeur : champ « Contenu principal », opérateurs « contient le texte » / « ne contient pas le texte » pour ces deux champs ;
+  - Recherche : filtre « Texte (description, contenu) » ; la fiche entité affiche le contenu principal (en texte brut).
 - **Widget Liste** :
   - colonnes au choix et dans l’ordre voulu (éditeur du widget), tri par clic sur l’en-tête ;
   - toutes les entités de la requête, au lieu des seules lignes qui tenaient dans la hauteur du widget : les lignes sont ajoutées au fil du défilement. Même chose pour la Chronologie (60 entités au plus jusqu’ici) ;
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page *Données → Entités* filtrée sur la sélection, pour les modifications en masse (par lots de 150).
+### Corrections
+- « Description contient … » ne trouvait rien sur une vraie instance : OpenCTI cherche `contains` dans le sous-champ `.keyword`, absent pour la description. Ces conditions passent désormais par l’opérateur plein texte `search`. Le mock reproduit ce comportement d’OpenCTI.
+
+### Autres
 - Explorateur : même tableau pour les résultats (tous les résultats au lieu de 500, tri, sélection vers OpenCTI, clic sur une ligne).
 
 ## 0.2.3 — 2026-12-08

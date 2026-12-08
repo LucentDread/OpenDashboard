@@ -168,6 +168,44 @@ async function main() {
     assert.ok(OD.table.COLUMN_KEYS.every((k) => OD.table.COLUMNS[k] && OD.LABELS.label(k) !== k), 'chaque colonne a un libellé');
   });
 
+  await check('texte dans la description et le contenu principal (opérateur search)', async () => {
+    assert.equal(OD.text.searchValue('double extorsion'), '"double extorsion"');
+    assert.equal(OD.text.searchValue('loader'), 'loader');
+    assert.equal(OD.text.searchValue('Mark-of-the-Web'), '"Mark-of-the-Web"');
+    assert.equal(OD.text.searchValue('d’infection'), '"d’infection"');
+    assert.equal(OD.text.searchValue('"déjà cité"'), '"déjà cité"');
+    // contains sur le contenu → search, expression exacte
+    const r1 = await engine.run({ type: 'Report', where: { field: 'content', op: 'contains', value: 'double extorsion' } });
+    assert.ok(JSON.stringify(r1.filters).includes('"operator":"search"'), JSON.stringify(r1.filters));
+    assert.deepEqual(r1.items.map((n) => n.name), ['Bilan trimestriel ransomware T2 2026']);
+    // mot seul = début de mot, insensible à la casse ; le HTML est ignoré
+    const r2 = await engine.run({ type: 'Report', where: { field: 'content', op: 'contains', value: 'HYPERVISEUR' } });
+    assert.equal(r2.items.length, 1);
+    assert.equal((await engine.run({ type: 'Report', where: { field: 'content', op: 'contains', value: 'h2' } })).items.length, 0, 'balises ignorées');
+    // l'expression doit être contiguë
+    assert.equal((await engine.run({ type: 'Report', where: { field: 'content', op: 'contains', value: 'extorsion double' } })).items.length, 0);
+    // description
+    const all = (await engine.run({ type: 'Intrusion-Set' })).items;
+    const withWord = all.filter((n) => /fictif/i.test(n.description || ''));
+    const r3 = await engine.run({ type: 'Intrusion-Set', where: { field: 'description', op: 'contains', value: 'fictif' } });
+    assert.ok(withWord.length > 0);
+    assert.equal(r3.items.length, withWord.length);
+    // exclusion : sous-requête puis exclusion par identifiant
+    const r4 = await engine.run({ type: 'Report', where: { field: 'content', op: 'not_contains', value: 'double extorsion' } });
+    const reports = (await engine.run({ type: 'Report' })).items;
+    assert.equal(r4.items.length, reports.length - 1);
+    assert.ok(!r4.items.some((n) => n.name === 'Bilan trimestriel ransomware T2 2026'));
+    // OU description / contenu, comme le filtre de la Recherche
+    const r5 = await engine.run({ type: 'Stix-Domain-Object', where: { any: [{ field: 'description', op: 'contains', value: 'Mark-of-the-Web' }, { field: 'content', op: 'contains', value: 'Mark-of-the-Web' }] } });
+    assert.deepEqual(r5.items.map((n) => n.name), ["QuartzLoader : nouvelle chaîne d'infection via fichiers ISO"]);
+    // comme OpenCTI : un contains brut sur la description (sous-champ keyword absent) ne trouve rien
+    const raw = await mock.execute('query { stixCoreObjects(types: ["Intrusion-Set"], filters: { mode: and, filters: [{ key: ["description"], values: ["fictif"], operator: contains }], filterGroups: [] }) { edges { node { id } } } }', {});
+    assert.equal(raw.data.stixCoreObjects.edges.length, 0);
+    // fiche entité : contenu principal lu
+    const d = await engine.entityDetail(r1.items[0].id);
+    assert.ok(/double extorsion/.test(d.entity.content));
+  });
+
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }
   console.log('\nTous les tests de fonctionnalités passent.');
 }

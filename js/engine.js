@@ -19,7 +19,12 @@
  *        champ natif OpenCTI (name, description, alias, confidence, created,
  *        published, report_types, x_mitre_id, ...). value peut être une liste.
  *        op : eq, not_eq, contains, not_contains, starts_with, ends_with,
- *             gt, gte, lt, lte, nil, not_nil
+ *             gt, gte, lt, lte, nil, not_nil, search
+ *        search : plein texte (champ analysé) — un mot = mots qui commencent ainsi,
+ *        plusieurs mots = l'expression exacte. Pour description et content
+ *        (contenu principal), contains / not_contains sont traduits en search :
+ *        OpenCTI cherche « contains » dans le sous-champ keyword, absent pour la
+ *        description et limité à 512 caractères pour le contenu.
  *   { "label": ["ransomware"], "op": "eq" }           libellés (résolus en id)
  *   { "author": ["CERT-Lumen"] }                      auteur (createdBy, résolu en id)
  *   { "marking": ["TLP:RED"], "op": "eq" }            marquage (résolu en id)
@@ -43,6 +48,18 @@
   const L = (k) => OD.LABELS.label(k);
 
   const NONE = '00000000-0000-0000-0000-000000000000';
+
+  // Champs longs (format « text » ou contenu HTML) : recherche plein texte seulement.
+  const TEXT_FIELDS = new Set(['description', 'content']);
+  // Valeur pour l'opérateur search d'OpenCTI (processSearch) : un mot simple (lettres, chiffres)
+  // reste un préfixe (« loader » trouve « loaders ») ; tout le reste (plusieurs mots, tirets,
+  // apostrophes…) devient une expression exacte entre guillemets. Sans guillemets, l'analyseur
+  // découpe « Mark-of-the-Web » en mots trouvés séparément (« of » suffirait).
+  function searchValue(v) {
+    const s = String(v ?? '').trim();
+    if (!s || s.includes('"') || /^[\p{L}\p{N}_]+$/u.test(s)) return s;
+    return `"${s}"`;
+  }
 
   // ---------------------------------------------------------------------------
   // Transport : vraie instance OpenCTI ou mock, avec journal des requêtes
@@ -219,7 +236,7 @@
       stixCoreObjectsDistribution(search: $search, types: $types, filters: $filters, field: $field, operation: $operation, limit: $limit) { label value }
     }`;
   const Q_ENTITY = `
-    query ODEntity($id: String!) { stixCoreObject(id: $id) { ${DISPLAY_FIELDS} } }`;
+    query ODEntity($id: String!) { stixCoreObject(id: $id) { ${DISPLAY_FIELDS} ... on Report { content } ... on Grouping { content } } }`;
   const Q_ENTITY_RELS = `
     query ODEntityRelationships($fromOrToId: [String], $first: Int) {
       stixCoreRelationships(fromOrToId: $fromOrToId, first: $first) {
@@ -443,6 +460,16 @@
           else filters.push(r.filter);
         }
         return { group: fg(mode, filters, groups) };
+      }
+
+      if (c.field && TEXT_FIELDS.has(c.field) && ['search', 'contains', 'not_contains'].includes(c.op)) {
+        const values = asList(c.value).map(searchValue).filter(Boolean);
+        const negate = c.op === 'not_contains' || !!c.negate;
+        if (!negate) return { filter: { key: [c.field], values, operator: 'search', mode: 'or' } };
+        // OpenCTI n'a pas de « not_search » : on cherche les entités qui contiennent le texte,
+        // puis on les exclut par identifiant.
+        const ids = await this.resolveIds({ type: types && types.length ? types : 'Stix-Domain-Object', where: { field: c.field, op: 'search', value: c.value } }, ctx);
+        return { filter: this.idFilter('ids', ids, true) };
       }
 
       if (c.field) {
@@ -797,5 +824,6 @@
   OD.dsl = { describeQuery, describeCond, asList };
   OD.types = { TYPE_TREE, expandTypes, possibleRelations };
   OD.agg = { GROUP_BY, DATE_FIELDS, groupBy, timeline, timeSeries, periodKey };
+  OD.text = { TEXT_FIELDS, searchValue };
   OD.queries = { DISPLAY_FIELDS, Q_OBJECTS, Q_CONTAINERS_OBJECTS, Q_RELATIONSHIPS };
 })(typeof window !== 'undefined' ? window : globalThis);

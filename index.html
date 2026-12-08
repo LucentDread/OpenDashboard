@@ -453,6 +453,9 @@ dialog#wedit { width: min(860px, calc(100vw - 24px)); max-height: calc(100vh - 2
 .facet[aria-pressed="true"] b { color: var(--accent-ink); }
 [hidden] { display: none !important; }
 .chip.status { --st: var(--ink-3); border: 1px solid var(--st); color: var(--ink); background: color-mix(in srgb, var(--st) 16%, transparent); }
+.d-content { margin: 8px 0 12px; }
+.d-content summary { cursor: pointer; font-weight: 600; font-size: 13px; }
+.d-content .d-text { max-height: 260px; overflow: auto; margin-top: 6px; padding: 8px 10px; background: var(--surface-2); border-radius: var(--r); font-size: 13px; white-space: pre-wrap; color: var(--ink-2); }
 .s-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 .s-layout.has-detail { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
 @media (max-width: 960px) { .s-layout.has-detail { grid-template-columns: minmax(0, 1fr); } }
@@ -589,6 +592,7 @@ dialog textarea { min-height: 260px; }
       <div id="s-authors"></div>
       <div id="s-attrs" class="s-attrs"></div>
       <label class="field"><span>Filtrer sur un autre attribut</span><select id="s-attr-add"></select></label>
+      <label class="field"><span>Texte (description, contenu)</span><input type="text" id="s-text" placeholder="mot ou expression" autocomplete="off" title="Cherche dans la description et le contenu principal : un mot (ou son début), ou une expression exacte"></label>
       <label class="field"><span>Date de création originale depuis le</span><input type="date" id="s-since"></label>
       <button class="btn ghost" id="s-reset" type="button">Effacer les filtres</button>
     </div>

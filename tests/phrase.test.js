@@ -10,6 +10,10 @@ const OD = globalThis.OD;
 const P = (q) => OD.phrase.query(q);
 const ex = Object.fromEntries(OD.examples.map((e) => [e.id, e.query]));
 const cases = [
+  ['contenu principal : texte, exclusion', P({ type: 'Report', where: { all: [{ field: 'content', op: 'contains', value: 'double extorsion' }, { field: 'description', op: 'not_contains', value: 'test' }] } }),
+    'les rapports dont le contenu principal contient le texte « double extorsion » et dont la description ne contient pas le texte « test »'],
+  ['statut', P({ type: 'Report', where: { status: ['NEW', 'IN_PROGRESS'] } }),
+    'les rapports dont le statut est « NEW » ou « IN_PROGRESS »'],
   ['exemple MOA / QuartzLoader (parenthèses de désambiguïsation)', P(ex['moa-quartzloader']),
     'les modes opératoires qui figurent dans des rapports (dont le nom contient « QuartzLoader » ou qui contiennent des entités dont le nom est « QuartzLoader » ou dont un alias est « QuartzLoader ») et qui sont liés à des entités dont le nom est « QuartzLoader » ou dont un alias est « QuartzLoader »'],
   ['date + verbe de relation', P({ type: 'Report', where: { all: [

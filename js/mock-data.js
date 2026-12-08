@@ -300,6 +300,23 @@
     // Favoris (bookmarks OpenCTI) de l'utilisateur fictif
     const bookmarks = ['QuartzLoader', 'Crimson Heron', 'Tidal Fox', 'CinderLock', 'Silent Quarry'].map((n) => byName[n].id);
 
+    // Contenu principal (onglet « Contenu » d'OpenCTI, champ content) : HTML, comme l'éditeur de
+    // l'interface. Généré à partir des objets du conteneur, plus quelques phrases distinctives.
+    const escH = (s) => String(s).replace(/[&<>]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+    const byIdLocal = new Map(entities.map((e) => [e.id, e]));
+    const EXTRA = {
+      'Bilan trimestriel ransomware T2 2026': 'Hausse de la double extorsion et du chiffrement intermittent sur les hyperviseurs.',
+      'Campagne de phishing ciblant le secteur énergétique': 'Pièces jointes ISO piégées envoyées aux opérateurs de réseaux électriques ; le loader récupère ensuite une charge chiffrée.',
+      "QuartzLoader : nouvelle chaîne d'infection via fichiers ISO": 'Les fichiers ISO contournent le marquage Mark-of-the-Web ; persistance par tâche planifiée.',
+      'Analyse technique de QuartzLoader v3': 'Déchiffrement de la configuration par XOR roulant ; communication C2 sur HTTPS avec certificat auto-signé.',
+    };
+    entities.filter((e) => e.entity_type === 'Report' || e.entity_type === 'Grouping').forEach((e) => {
+      const names = (e.objects || []).map((id) => byIdLocal.get(id)).filter(Boolean).map((o) => o.name);
+      e.content = `<h2>Synthèse</h2><p>${escH(e.description || `Note d’analyse : ${e.name}.`)}</p>`
+        + (EXTRA[e.name] ? `<p>${escH(EXTRA[e.name])}</p>` : '')
+        + `<h2>Entités observées</h2><ul>${names.map((n) => `<li>${escH(n)}</li>`).join('')}</ul>`;
+    });
+
     // Workflows de statut (OpenCTI : Paramètres → Personnalisation → <type> → Workflow).
     // Modèles par défaut d'OpenCTI ; un statut = un modèle placé à un rang dans le workflow d'un type.
     const statusTemplates = [

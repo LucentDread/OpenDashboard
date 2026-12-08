@@ -144,6 +144,7 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 | Condition | Effet | Traduction OpenCTI |
 |---|---|---|
 | `field` | attribut : nom, alias, dates, confiance… | filtre natif |
+| `field` sur `description` ou `content` (contenu principal) | texte : « contient le texte » / « ne contient pas le texte » | `search` (plein texte) ; l’exclusion passe par une sous-requête puis une exclusion d’identifiants |
 | `label`, `author`, `marking` | libellé, auteur, marquage (par nom) | résolu en id → `objectLabel` / `createdBy` / `objectMarking` |
 | `status` | statut du workflow, par nom de modèle (`NEW`, `IN_PROGRESS`…) | résolu en id de modèle → `workflow_id` (OpenCTI l’applique aux statuts de chaque type) |
 | `relatedTo` | relation avec le résultat d’une sous-requête ; `relationship` (types) et `direction` (`out` : l’entité est la source, `in` : elle est la cible, `both` par défaut) facultatifs | `both` : `regardingOf` ; `out`/`in` : `stixCoreRelationships(toId / fromId)` |
@@ -179,6 +180,7 @@ L’onglet **Recherche** sert uniquement à retrouver une entité :
 
 - recherche plein texte (nom, alias, description), comme la barre de recherche d’OpenCTI ;
 - facettes par type, comptées par `stixCoreObjectsDistribution` ;
+- texte dans la description ou le **contenu principal** (onglet Contenu d’OpenCTI, pas les fichiers) ;
 - filtres libellés, marquages, statuts du workflow, auteurs, date de création originale, et tout attribut à vocabulaire (motivation première, types de rapport, type de code malveillant, niveau de ressource…), avec tri et pagination. Les valeurs proposées sont **lues dans l’instance** (ou dans le mock) : marquages TLP et PAP, libellés, valeurs de vocabulaire avec leur nombre d’usages ;
 - fiche de l’entité : attributs, relations groupées par type et par sens, conteneurs qui la contiennent ;
 - depuis la fiche, ouverture dans l’explorateur des entités liées ou des rapports qui la contiennent, et lien vers OpenCTI en mode instance.
@@ -308,6 +310,7 @@ Restent à vérifier sur une instance de production :
 - **Recherche** : `stixCoreObjectsDistribution` (facettes), `orderBy` et `bookmarks` sont repris du schéma 6.7.7 ; à confirmer sur l’instance.
 - **Agrégations** : les widgets agrègent côté navigateur le résultat complet de la requête. Au-delà du garde-fou « éléments max. par étape », les chiffres sont tronqués.
 - **Champs par type** : seuls les types courants sont couverts par les fragments d’affichage (`js/engine.js`, `DISPLAY_FIELDS`).
+- **Texte dans la description et le contenu principal** : OpenCTI cherche `contains` dans le sous-champ `.keyword`, qui n’existe pas pour la description et s’arrête à 512 caractères pour le contenu. OpenDashboard utilise donc l’opérateur `search` (plein texte, insensible à la casse) : un mot simple trouve les mots qui commencent ainsi (« hyperviseur » → « hyperviseurs ») ; tout autre texte (plusieurs mots, tirets, apostrophes) est cherché comme expression exacte. Les accents comptent (analyseur standard d’Elasticsearch). À vérifier sur l’instance.
 - **Statut** : d’après le code 6.7.7 (`filtering-resolution.ts`), `workflow_id` accepte l’identifiant d’un modèle de statut et le convertit en statuts de chaque type ; les modèles sont lus par `statusTemplates`. Non encore vérifié sur l’instance locale : `tools/opencti-local/seed.js` ne crée pas de workflow.
 
 ## Données du mock

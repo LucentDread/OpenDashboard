@@ -103,7 +103,7 @@
   // Mêmes termes que js/labels.js (libellés d'OpenCTI), mis en phrase.
   // ---------------------------------------------------------------------------
   const FIELDS = {
-    name: ['le nom', 'm'], alias: ['un alias', 'm'], description: ['la description', 'f'],
+    name: ['le nom', 'm'], alias: ['un alias', 'm'], description: ['la description', 'f'], content: ['le contenu principal', 'm'],
     confidence: ['le niveau de confiance', 'm'], primary_motivation: ['la motivation première', 'f'],
     report_types: ['le type de rapport', 'm'], x_mitre_id: ['l’identifiant MITRE', 'm'], malware_types: ['le type de code malveillant', 'm'],
     resource_level: ['le niveau de ressource', 'm'], tool_types: ['le type d’outil', 'm'], threat_actor_types: ['le type d’acteur', 'm'],
@@ -136,6 +136,12 @@
     if (NUM_OPS[op]) return `dont ${label} est ${agree(NUM_OPS[op], fg)} ${values.map(ctx.t).join(' ou ')}`;
 
     const one = values.length <= 1;
+    // Champs longs : recherche plein texte (contains y est traité comme search par le moteur).
+    const TEXTUAL = c.field === 'description' || c.field === 'content';
+    if (op === 'search' || (TEXTUAL && (op === 'contains' || op === 'not_contains'))) {
+      const neg = op === 'not_contains' || !!c.negate;
+      return `dont ${label} ${neg ? 'ne contient pas' : 'contient'} le texte ${neg && !one ? values.map(ctx.t).join(' ni ') : joinValues(values, ctx)}`;
+    }
     switch (op) {
       case 'eq': return `dont ${label} est ${joinValues(values, ctx)}`;
       case 'not_eq': return one ? `dont ${label} n’est pas ${joinValues(values, ctx)}` : `dont ${label} n’est ${neither(values, ctx)}`;

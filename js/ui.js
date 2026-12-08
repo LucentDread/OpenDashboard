@@ -98,7 +98,7 @@
   const CONTAINER_TYPES = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
   // Libellés : js/labels.js (mêmes noms que dans OpenCTI)
   const L = OD.LABELS.label;
-  const FIELDS = ['name', 'alias', 'description', 'confidence', 'created', 'published', 'created_at', 'updated_at', 'modified',
+  const FIELDS = ['name', 'alias', 'description', 'content', 'confidence', 'created', 'published', 'created_at', 'updated_at', 'modified',
     'first_seen', 'last_seen', 'primary_motivation', 'report_types', 'x_mitre_id', 'malware_types', 'resource_level', 'tool_types',
     'threat_actor_types', 'context', 'entity_type'].map((k) => [k, L(k)]);
   // Champs à valeurs ouvertes (vocabulaires OpenCTI) → catégorie de vocabulaire
@@ -110,6 +110,9 @@
     ['nil', 'est vide'], ['not_nil', 'est renseigné'],
   ];
   const OP_LABEL = Object.fromEntries(OPS);
+  // Description et contenu principal : recherche plein texte uniquement (voir OD.text dans engine.js).
+  const TEXT_OPS = [['contains', 'contient le texte'], ['not_contains', 'ne contient pas le texte'], ['nil', 'est vide'], ['not_nil', 'est renseigné']];
+  const isText = (f) => OD.text.TEXT_FIELDS.has(f);
   const DATE_OPS = { gt: 'après le', gte: 'à partir du', lt: 'avant le', lte: 'jusqu’au' };
 
   // Table des relations : copie embarquée (OpenCTI 6.7.7) en attendant celle de l'instance.
@@ -386,6 +389,14 @@
       return picker({ values: c.value, onChange: setValue(c), placeholder: 'type…',
         load: async (q) => TYPES.filter(([v, l]) => !q || `${v} ${l}`.toLowerCase().includes(q.toLowerCase())).map(([v, l]) => ({ value: v, label: v, hint: l })) });
     }
+    if (isText(c.field) || c.op === 'search') {
+      // Texte libre : pas de découpage aux virgules (une phrase peut en contenir).
+      return h('input', {
+        type: 'text', value: asList(c.value).join(' '), 'aria-label': 'Texte recherché',
+        placeholder: 'mot (ou début de mot) ou expression exacte de plusieurs mots',
+        oninput: (e) => { c.value = e.target.value; syncDraft(); },
+      });
+    }
     return h('input', {
       type: 'text', value: asList(c.value).join(', '), placeholder: 'valeur (plusieurs : séparées par des virgules)', 'aria-label': 'Valeur',
       oninput: (e) => { const l = parseList(e.target.value); c.value = l.length > 1 ? l : (l[0] || ''); syncDraft(); },
@@ -514,8 +525,13 @@
       return h('div', { class: 'cond' },
         h('div', { class: 'cond-row' },
           h('span', { class: 'cond-kind' }, 'attribut'),
-          sel(FIELDS, c.field, (v) => { const wasDate = DATE_KEYS.has(c.field); c.field = v; if (wasDate !== DATE_KEYS.has(v) || VOCAB_FIELDS[v]) c.value = ''; renderBuilder(); }, { 'aria-label': 'Champ' }),
-          sel(OPS, c.op || 'eq', (v) => { c.op = v; renderBuilder(); }, { 'aria-label': 'Opérateur' }),
+          sel(FIELDS, c.field, (v) => {
+            const wasDate = DATE_KEYS.has(c.field); c.field = v;
+            if (wasDate !== DATE_KEYS.has(v) || VOCAB_FIELDS[v]) c.value = '';
+            if (isText(v) && !TEXT_OPS.some(([o]) => o === c.op)) { c.op = 'contains'; c.value = asList(c.value).join(' '); }
+            renderBuilder();
+          }, { 'aria-label': 'Champ' }),
+          sel(isText(c.field) ? TEXT_OPS : OPS, isText(c.field) && c.op === 'search' ? 'contains' : c.op || 'eq', (v) => { c.op = v; renderBuilder(); }, { 'aria-label': 'Opérateur' }),
           removeBtn(list, i)),
         editor);
     }

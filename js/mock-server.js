@@ -84,8 +84,8 @@
     interface Location { ${SDO} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
     interface ThreatActor { ${SDO} name: String! description: String aliases: [String] }
 
-    type Report implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String report_types: [String] published: DateTime! ${OBJECTS_FIELD} }
-    type Grouping implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String context: String! ${OBJECTS_FIELD} }
+    type Report implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String content: String content_mapping: String report_types: [String] published: DateTime! ${OBJECTS_FIELD} }
+    type Grouping implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String content: String content_mapping: String context: String! ${OBJECTS_FIELD} }
     type IntrusionSet implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime goals: [String] resource_level: String primary_motivation: String }
     type ThreatActorGroup implements StixCoreObject & StixDomainObject & ThreatActor { ${SDO} name: String! description: String aliases: [String] threat_actor_types: [String] }
     type Campaign implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime objective: String }
@@ -166,6 +166,7 @@
   // ---------------------------------------------------------------------------
   // Évaluation des filtres (FilterGroup) sur un objet du jeu de données
   // ---------------------------------------------------------------------------
+  const asArray = (v) => (Array.isArray(v) ? v : v === undefined || v === null ? [] : [v]);
   const norm = (v) => (typeof v === 'string' ? v.toLowerCase() : v);
   const DATE_KEYS = new Set(['created', 'modified', 'created_at', 'updated_at', 'published', 'first_seen', 'last_seen', 'start_time', 'stop_time']);
   const NEGATIVE = new Set(['not_eq', 'not_contains', 'not_starts_with', 'not_ends_with', 'nil']);
@@ -230,6 +231,23 @@
       return negate ? !found : found;
     }
 
+    // Opérateur « search » d'OpenCTI (processSearch + elGenerateFieldTextSearchShould) sur un
+    // champ analysé : vrai si l'une des expressions entre guillemets apparaît telle quelle, ou si
+    // l'un des autres mots commence un mot du texte. Insensible à la casse ; HTML ignoré.
+    const words = (s) => String(s || '').replace(/<[^>]*>/g, ' ').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+    function fullText(attrs, value) {
+      const text = attrs.flatMap(words);
+      if (!text.length) return false;
+      const joined = ` ${text.join(' ')} `;
+      const q = String(value || '');
+      const phrases = (q.match(/"[^"]+"/g) || []).map((p) => words(p)).filter((w) => w.length);
+      const rest = words(q.replace(/"[^"]+"/g, ' '));
+      return phrases.some((p) => joined.includes(` ${p.join(' ')} `)) || rest.some((w) => text.some((t) => t.startsWith(w)));
+    }
+    // Champs indexés sans sous-champ keyword (format « text ») ou au keyword limité à 512 caractères :
+    // contains / starts_with / ends_with / eq d'OpenCTI les cherchent dans .keyword.
+    const KEYWORD_LIMIT = { description: 0, content: 512 };
+
     function matchFilter(o, f) {
       const op = f.operator || 'eq';
       const keys = Array.isArray(f.key) ? f.key : [f.key];
@@ -238,7 +256,9 @@
         // Comme OpenCTI 6.7 : « ids » n'accepte pas le mode and, et ignore not_eq (la négation passe par « id »).
         if (key === 'ids' && f.mode === 'and' && (f.values || []).length > 1) throw new Error("Unsupported filter: 'And' operator between values of a filter with key = 'ids' is not supported");
         if (key === 'ids' && NEGATIVE.has(op)) return true;
-        const attrs = valuesOf(o, key);
+        let attrs = valuesOf(o, key);
+        if (op === 'search') return asArray(f.values).some((v) => fullText(attrs, v));
+        if (key in KEYWORD_LIMIT && ['eq', 'contains', 'starts_with', 'ends_with'].includes(op)) attrs = attrs.filter((a) => typeof a === 'string' && a.length <= KEYWORD_LIMIT[key]);
         if (op === 'nil') return attrs.length === 0 || attrs.every((a) => a === '' || a === null);
         if (op === 'not_nil') return attrs.length > 0 && attrs.some((a) => a !== '' && a !== null);
         const mode = f.mode || (NEGATIVE.has(op) ? 'and' : 'or');
@@ -248,7 +268,7 @@
           switch (op) {
             case 'eq': return A.includes(v);
             case 'not_eq': return !A.includes(v);
-            case 'contains': case 'search': case 'match': case 'wildcard': return A.some((a) => typeof a === 'string' && a.includes(String(v)));
+            case 'contains': case 'match': case 'wildcard': return A.some((a) => typeof a === 'string' && a.includes(String(v)));
             case 'not_contains': return !A.some((a) => typeof a === 'string' && a.includes(String(v)));
             case 'starts_with': return A.some((a) => typeof a === 'string' && a.startsWith(String(v)));
             case 'not_starts_with': return !A.some((a) => typeof a === 'string' && a.startsWith(String(v)));

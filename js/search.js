@@ -9,7 +9,7 @@
   const OD = (root.OD = root.OD || {});
   let app, h, $;
   const st = {
-    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '',
+    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '', text: '',
     items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
   };
   const L = (k) => OD.LABELS.label(k);
@@ -30,6 +30,11 @@
     const s = desc.slice(start, start + n);
     return `${start ? '… ' : ''}${s}${start + n < desc.length ? ' …' : ''}`;
   }
+  // Contenu principal (HTML saisi dans OpenCTI) → texte brut : rien n'est interprété ni exécuté.
+  function htmlToText(s) {
+    const doc = new DOMParser().parseFromString(`<body>${String(s).replace(/<\/(p|h[1-6]|li|div|tr)>|<br\s*\/?>/gi, '$&\n')}</body>`, 'text/html');
+    return (doc.body.textContent || '').replace(/\n{3,}/g, '\n\n').trim();
+  }
   const html = (s) => { const span = document.createElement('span'); span.innerHTML = s; return span; };
 
   // Conditions DSL → FilterGroup OpenCTI (libellés/marquages/auteurs résolus en ids par le moteur)
@@ -41,6 +46,8 @@
     if (st.authors.length) conds.push({ author: st.authors });
     // Attributs à vocabulaire (motivation, types…) : valeurs proposées par l'instance
     Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values }); });
+    // Description et contenu principal : recherche plein texte (contains → search dans le moteur)
+    if (st.text) conds.push({ any: [{ field: 'description', op: 'contains', value: st.text }, { field: 'content', op: 'contains', value: st.text }] });
     if (st.since) conds.push({ field: 'created', op: 'gte', value: `${st.since}T00:00:00.000Z` });
     if (!conds.length) return null;
     return app.engine.compileWhere({ all: conds }, app.engine.newCtx(), []);
@@ -153,6 +160,7 @@
         h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Fermer la fiche', onclick: closeDetail }, '✕')),
       h('div', { class: 'chips' }, (n.objectMarking || []).map(app.tlpChip), app.statusChip(n.status), (n.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value))),
       n.description ? h('p', { class: 'd-desc' }, n.description) : null,
+      n.content ? h('details', { class: 'd-content' }, h('summary', {}, L('content')), h('div', { class: 'd-text' }, htmlToText(n.content))) : null,
       h('dl', { class: 'd-fields' },
         field(L('aliases'), (n.aliases || n.x_opencti_aliases || []).join(', ')),
         field(L('createdBy'), n.createdBy?.name),
@@ -206,6 +214,8 @@
     $('#s-form').addEventListener('submit', (e) => { e.preventDefault(); clearTimeout(timer); st.q = $('#s-q').value.trim(); st.type = null; run(); });
     $('#s-sort').addEventListener('change', (e) => { st.sort = e.target.value; run(); });
     $('#s-since').addEventListener('change', (e) => { st.since = e.target.value; run(); });
+    let textTimer;
+    $('#s-text').addEventListener('input', (e) => { clearTimeout(textTimer); textTimer = setTimeout(() => { st.text = e.target.value.trim(); run(); }, 400); });
     const pk = (key, kind, ph) => app.picker({ values: [], placeholder: ph, preload: true, load: (q) => app.engine.suggest(kind, { search: q }), onChange: (v) => { st[key] = v; run(); } });
     $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
     $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
@@ -228,9 +238,9 @@
     renderAttrAdd();
     $('#s-attr-add').addEventListener('change', (e) => { if (e.target.value) addAttr(e.target.value); });
     $('#s-reset').addEventListener('click', () => {
-      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '' });
+      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, since: '', text: '' });
       $('#s-attrs').replaceChildren(); renderAttrAdd();
-      $('#s-q').value = ''; $('#s-since').value = '';
+      $('#s-q').value = ''; $('#s-since').value = ''; $('#s-text').value = '';
       ['#s-labels', '#s-markings', '#s-statuses', '#s-authors'].forEach((s) => $(s).replaceChildren());
       $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
       $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
