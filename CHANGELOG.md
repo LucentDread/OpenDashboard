@@ -7,6 +7,9 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **Libellés, marquages, statuts, auteurs : est, commence par, contient, finit par** (`"match"`), dans l’explorateur et la Recherche, sans tenir compte de la casse ni des accents, exclusion et OU/ET comprises. **Critères sur l’objet** (`"props"`) : couleur (libellés, marquages, statuts), type et niveau de marquage, type d’auteur ; le nom peut être omis (ex. « un libellé bleu »). Aperçu des objets correspondants dans l’éditeur.
+- **Répartitions : valeurs affichées.** Seulement / toutes sauf les valeurs dont le nom correspond à un motif, ou dont l’objet (libellé, marquage…) remplit des critères. Masquer « (aucun) », n premières valeurs avec « Autres ». Nouveaux attributs : type de marquage, type d’auteur.
+- Mock : libellés préfixés (`apt:…`, `secteur:…`) et marquages PAP sur une partie des rapports.
 - **OU / ET pour les champs à plusieurs valeurs** (libellés, marquages, alias, attributs à vocabulaire), dans l’explorateur et la Recherche : « au moins une » ou « toutes » (`"mode": "and"`).
 - **Listes triées par ordre alphabétique** : types, champs, attributs de répartition et valeurs proposées (libellés, marquages, statuts, auteurs, entités…). Observables regroupés à la fin.
 - Champs à bulles : cocher une valeur ne ferme plus la liste et ne vide plus la recherche saisie.
@@ -30,6 +33,7 @@
   - sélection par cases à cocher et **Ouvrir dans OpenCTI ↗** : page de liste **du type** (ex. *Analyses → Rapports*) filtrée sur la sélection, avec les actions en masse propres au type (statut…) ; un bouton par type si la sélection est mélangée, *Données → Entités* pour les types sans page dédiée (par lots de 150).
 
 ### Corrections
+- Échap dans une liste à bulles de l’éditeur de widget fermait tout l’éditeur.
 - Recherche dans les marquages (et les statuts) : sans effet sur une vraie instance ; la liste est maintenant filtrée dans le navigateur.
 - Phrase en français : les termes exclus d’une recherche plein texte (« ne contient pas le texte … ni … ») n’étaient pas entre guillemets.
 - Copier dans le presse-papiers fonctionne aussi sur une page en `http://` ouverte depuis un autre poste (le navigateur y refuse l’API presse-papiers).

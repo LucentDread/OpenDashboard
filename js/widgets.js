@@ -112,7 +112,60 @@
     return (m.direction || 'out') === (p.related?.direction || 'out') && asList(m.relationship).join() === asList(p.related?.relationship).join();
   }
 
+  /**
+   * Valeurs affichées d'une répartition :
+   *   p.valueFilter = { match: 'eq'|'starts_with'|'contains'|'ends_with', values: [...], negate, props: { color, type, level } }
+   *   p.hideNone    : masque « (aucun) », « (n/a) »…
+   *   p.maxValues   : n premières valeurs ; p.others : le reste regroupé dans « Autres »
+   * Les critères props (couleur, type de marquage, niveau, type d'auteur) portent sur l'objet nommé
+   * de la valeur (libellé, marquage, statut, auteur), lu dans l'instance ou dans les résultats.
+   */
+  const NONE_KEY = /^\((aucun|aucune|n\/a)\)$/;
+  async function valueTester(engine, items, p, attr) {
+    const f = p.valueFilter;
+    const terms = f ? asList(f.names ?? f.values).map(String).filter((v) => v.trim()) : [];
+    const props = (f && f.props) || {};
+    const hasProps = Object.values(props).some((v) => (Array.isArray(v) ? v.length : v && v.value !== '' && v.value != null));
+    if (!terms.length && !hasProps && !p.hideNone) return null;
+    let propOk = null;
+    if (hasProps && ['label', 'marking', 'status'].includes(attr)) {
+      const N = OD.match.NAMED[attr];
+      const objs = await engine.namedObjects(attr);
+      const ok = new Set(objs.filter((n) => OD.match.matchProps(attr, n, props)).map((n) => n[N.field]));
+      propOk = (k) => ok.has(k);
+    } else if (hasProps && attr === 'author') {
+      const ok = new Set(items.map((n) => n.createdBy).filter((a) => a && OD.match.matchProps('author', a, props)).map((a) => a.name));
+      propOk = (k) => ok.has(k);
+    } else if (hasProps) propOk = () => true;
+    return (key) => {
+      const k = String(key ?? '');
+      if (p.hideNone && NONE_KEY.test(k)) return false;
+      if (!terms.length && !propOk) return true;
+      const hit = (!terms.length || terms.some((t) => OD.match.matchText(k, t, f.match || 'contains'))) && (!propOk || propOk(k));
+      return f.negate ? !hit : hit;
+    };
+  }
+  function topValues(groups, p) {
+    const n = Number(p.maxValues) || 0;
+    if (!n || groups.length <= n) return groups;
+    const head = groups.slice(0, n);
+    if (!p.others) return head;
+    const rest = groups.slice(n).reduce((t, g) => t + g.count, 0);
+    return rest ? [...head, { key: 'Autres', count: rest, others: true }] : head;
+  }
+
   async function distribution(engine, items, p, w, wts = null) {
+    const attr0 = w.type === 'map' ? 'related' : p.attribute || 'entity_type';
+    const raw = await distributionRaw(engine, items, p, w, wts);
+    const keyAttr = isLinked(attr0) ? (p.linkedAttribute || 'entity') : attr0;
+    const test = w.type === 'map' ? null : await valueTester(engine, items, p, keyAttr);
+    if (!test) return raw;
+    const out = raw.filter((g) => test(g.key));
+    if (raw.truncated) out.truncated = raw.truncated;
+    return out;
+  }
+
+  async function distributionRaw(engine, items, p, w, wts = null) {
     let attr = p.attribute || 'entity_type';
     if (wts && w.type !== 'map' && sameLink(p, attr)) wts = 'pairs';
     if (w.type === 'map' && !['related', 'self'].includes(attr)) attr = 'related';
@@ -194,10 +247,18 @@
       if (w.type === 'horizontal-bar') {
         const order = new Map();
         groups.forEach((g) => g.forEach((x) => order.set(x.key, (order.get(x.key) || 0) + x.count)));
-        const keys = [...order.keys()].sort((a, b) => order.get(b) - order.get(a) || a.localeCompare(b));
-        data = { keys, series: groups.map((g, i) => { const m = new Map(g.map((x) => [x.key, x.count])); return { label: sels[i].label || `Série ${i + 1}`, values: keys.map((k) => m.get(k) || 0) }; }) };
+        const all = [...order.keys()].sort((a, b) => order.get(b) - order.get(a) || String(a).localeCompare(String(b)));
+        const n = Number(p.maxValues) || 0;
+        const keys = n && all.length > n ? all.slice(0, n) : all;
+        const rest = keys.length < all.length && p.others;
+        data = { keys: rest ? [...keys, 'Autres'] : keys, series: groups.map((g, i) => {
+          const m = new Map(g.map((x) => [x.key, x.count]));
+          const values = keys.map((k) => m.get(k) || 0);
+          if (rest) values.push(all.slice(keys.length).reduce((t, k) => t + (m.get(k) || 0), 0));
+          return { label: sels[i].label || `Série ${i + 1}`, values };
+        }) };
       } else {
-        data = { groups: groups[0], total: total(results[0].items, wts[0]), links: !!wts[0] };
+        data = { groups: w.type === 'map' ? groups[0] : topValues(groups[0], p), total: total(results[0].items, wts[0]), links: !!wts[0] };
       }
     }
     stats.ms = Math.round(performance.now() - t0);

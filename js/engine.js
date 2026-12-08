@@ -151,7 +151,7 @@
     representative { main secondary }
     createdBy { id name entity_type }
     objectLabel { id value color }
-    objectMarking { id definition x_opencti_color }
+    objectMarking { id definition definition_type x_opencti_color }
     ... on StixDomainObject { created modified confidence status { id template { id name color } } }
     ... on StixCoreObject {
       ... on StixCyberObservable { observable_value x_opencti_score x_opencti_description }
@@ -293,12 +293,57 @@
 
   const Q_LABELS = `
     query ODLabels($filters: FilterGroup, $first: Int) {
-      labels(filters: $filters, first: $first) { edges { node { id value } } }
+      labels(filters: $filters, first: $first) { edges { node { id value color } } }
     }`;
 
   const Q_REL_MAPPING = `query ODRelationsMapping { schemaRelationsTypesMapping { key values } }`;
 
   const COLLATOR = new Intl.Collator('fr', { sensitivity: 'base', numeric: true });
+  // Conditions sur des objets nommés : champ du nom, clé de filtre OpenCTI sur l'entité.
+  const NAMED = {
+    label: { field: 'value', filterKey: 'objectLabel', label: 'Libellés', one: 'libellé', props: ['color'] },
+    marking: { field: 'definition', filterKey: 'objectMarking', label: 'Marquages', one: 'marquage', props: ['type', 'color', 'level'] },
+    status: { field: 'name', filterKey: 'workflow_id', label: 'Statuts', one: 'statut', props: ['color'] },
+    author: { field: 'name', filterKey: 'createdBy', label: 'Auteurs', one: 'auteur', props: ['type'] },
+  };
+  const normColor = (c) => String(c || '').trim().toLowerCase().replace(/^#?/, '#');
+  /**
+   * Critères sur un objet nommé :
+   *   color : ['#c62828', …]          couleur (libellés, marquages, statuts)
+   *   type  : ['TLP', 'PAP'] | ['Organization', …]   type de marquage | type d'auteur
+   *   level : { op: 'gte' | 'lte' | 'eq', value: 3 }   niveau du marquage (x_opencti_order)
+   */
+  function matchProps(kind, n, props = {}) {
+    const colors = asList(props.color).map(normColor);
+    if (colors.length && !colors.includes(normColor(n.color ?? n.x_opencti_color))) return false;
+    const types = asList(props.type).map(fold);
+    if (types.length && !types.includes(fold(kind === 'marking' ? n.definition_type : n.entity_type))) return false;
+    const lv = props.level;
+    if (lv && lv.value !== '' && lv.value != null) {
+      const o = Number(n.x_opencti_order), v = Number(lv.value);
+      if (!(lv.op === 'gte' ? o >= v : lv.op === 'lte' ? o <= v : o === v)) return false;
+    }
+    return true;
+  }
+  function describeProps(kind, props = {}) {
+    const out = [];
+    if (asList(props.color).length) out.push(`couleur ${asList(props.color).join(' / ')}`);
+    if (asList(props.type).length) out.push(`type ${asList(props.type).join(' / ')}`);
+    if (props.level && props.level.value !== '' && props.level.value != null) out.push(`niveau ${{ gte: '≥', lte: '≤', eq: '=' }[props.level.op] || '='} ${props.level.value}`);
+    return out;
+  }
+  const MATCH_LABEL = { eq: 'est', starts_with: 'commence par', contains: 'contient', ends_with: 'finit par' };
+  /** Comparaison de texte insensible à la casse et aux accents. */
+  const fold = (x) => String(x ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function matchText(value, term, match = 'eq') {
+    const a = fold(value), b = fold(term);
+    switch (match) {
+      case 'starts_with': return a.startsWith(b);
+      case 'contains': return a.includes(b);
+      case 'ends_with': return a.endsWith(b);
+      default: return a === b;
+    }
+  }
   const Q_SUGGEST = {
     label: `query ODSuggestLabels($search: String, $first: Int) {
       labels(search: $search, first: $first) { edges { node { id value color } } } }`,
@@ -318,12 +363,12 @@
   // statusTemplates n'accepte pas de filtre : on les lit tous (quelques dizaines au plus).
   const Q_STATUS_TEMPLATES = `
     query ODStatusTemplates($first: Int) {
-      statusTemplates(first: $first) { edges { node { id name } } }
+      statusTemplates(first: $first) { edges { node { id name color } } }
     }`;
 
   const Q_MARKINGS = `
     query ODMarkings($filters: FilterGroup, $first: Int) {
-      markingDefinitions(filters: $filters, first: $first) { edges { node { id definition } } }
+      markingDefinitions(filters: $filters, first: $first) { edges { node { id definition definition_type x_opencti_color x_opencti_order } } }
     }`;
 
   // ---------------------------------------------------------------------------
@@ -535,38 +580,15 @@
         return { filter: { key: [c.field], values, operator: op, mode: c.mode || (op.startsWith('not_') ? 'and' : 'or') } };
       }
 
-      if (c.label) {
-        const names = asList(c.label);
-        const s = this.step(ctx, 'lookup', `Libellés : ${names.join(', ')}`);
-        const data = await this.gql(ctx, Q_LABELS, { first: 500, filters: fg('and', [{ key: ['value'], values: names, operator: 'eq', mode: 'or' }]) }, 'Résolution libellés');
-        const ids = data.labels.edges.map((e) => e.node.id);
-        this.done(ctx, s, ids.length, ids.length < names.length ? 'libellé introuvable' : null);
-        return { filter: this.idFilter('objectLabel', ids, c.op === 'not_eq' || c.negate) };
-      }
-
-      if (c.marking) {
-        const names = asList(c.marking);
-        const s = this.step(ctx, 'lookup', `Marquages : ${names.join(', ')}`);
-        const data = await this.gql(ctx, Q_MARKINGS, { first: 500, filters: fg('and', [{ key: ['definition'], values: names, operator: 'eq', mode: 'or' }]) }, 'Résolution marquages');
-        const ids = data.markingDefinitions.edges.map((e) => e.node.id);
-        this.done(ctx, s, ids.length, ids.length < names.length ? 'marquage introuvable' : null);
-        return { filter: this.idFilter('objectMarking', ids, c.op === 'not_eq' || c.negate) };
-      }
-
-      if (c.status) {
-        const names = asList(c.status);
-        const s = this.step(ctx, 'lookup', `Statuts : ${names.join(', ')}`);
-        const data = await this.gql(ctx, Q_STATUS_TEMPLATES, { first: 500 }, 'Résolution statuts');
-        const wanted = new Set(names.map((x) => String(x).toLowerCase()));
-        const ids = data.statusTemplates.edges.map((e) => e.node).filter((t) => wanted.has(t.name.toLowerCase())).map((t) => t.id);
-        this.done(ctx, s, ids.length, ids.length < names.length ? 'statut introuvable' : null);
-        return { filter: this.idFilter('workflow_id', ids, c.op === 'not_eq' || c.negate) };
-      }
-
-      if (c.author) {
-        const names = asList(c.author);
-        const ids = await this.resolveIds({ type: 'Identity', where: { field: 'name', op: 'eq', value: names } }, ctx);
-        return { filter: this.idFilter('createdBy', ids, c.negate) };
+      // Libellés, marquages, statuts, auteurs : c.match = eq (défaut) | starts_with | contains | ends_with,
+      // c.props = critères sur l'objet nommé (couleur, type de marquage, niveau, type d'auteur).
+      // → les objets correspondants sont résolus en identifiants, puis filtrés sur la clé OpenCTI.
+      for (const key of Object.keys(NAMED)) {
+        if (c[key] === undefined) continue;
+        const names = asList(c[key]).filter((v) => v !== '' && v != null);
+        const ids = await this.resolveNamed(key, names, c.match || 'eq', ctx, c.props || {});
+        const negate = c.op === 'not_eq' || !!c.negate;
+        return { filter: this.idFilter(NAMED[key].filterKey, ids, negate) };
       }
 
       if (c.ids) return { filter: this.idFilter('ids', asList(c.ids), c.negate) };
@@ -597,6 +619,59 @@
       }
 
       throw new Error(`Condition inconnue : ${JSON.stringify(c)}`);
+    }
+
+    /**
+     * Objets nommés (libellés, marquages, statuts, auteurs) → identifiants.
+     * names : noms recherchés, avec match = eq | starts_with | contains | ends_with (vide : tous) ;
+     * props : critères sur l'objet (voir NAMED[kind].props). Le filtre serveur est revérifié ici,
+     * sans tenir compte de la casse ni des accents.
+     */
+    async resolveNamed(kind, names, match = 'eq', ctx = this.newCtx(), props = {}) {
+      const N = NAMED[kind];
+      const crit = describeProps(kind, props);
+      if (!names.length && !crit.length) return [];
+      const what = [names.length ? `${match === 'eq' ? '' : `${MATCH_LABEL[match] || match} `}${names.join(', ')}` : '', ...crit].filter(Boolean).join(' · ');
+      if (kind === 'author') {
+        const types = asList(props.type).length ? asList(props.type) : ['Identity'];
+        return this.resolveIds({ type: types, where: names.length ? { field: 'name', op: match, value: names } : undefined }, ctx);
+      }
+      const s = this.step(ctx, 'lookup', `${N.label} : ${what}`);
+      // Égalité : filtre serveur. Motifs : liste complète (mise en cache) comparée ici, sans tenir
+      // compte de la casse ni des accents (OpenCTI y est sensible).
+      const nodes = await this.namedObjects(kind, names.length && match === 'eq' ? { names, match } : null, ctx);
+      const ok = nodes.filter((n) => (!names.length || names.some((v) => matchText(n[N.field], v, match))) && matchProps(kind, n, props));
+      const ids = ok.map((n) => n.id);
+      if (ok.length && (match !== 'eq' || crit.length)) s.sample = ok.slice(0, 8).map((n) => n[N.field]);
+      this.done(ctx, s, ids.length, !ids.length || (match === 'eq' && !crit.length && ids.length < names.length) ? `${N.one} introuvable` : null);
+      return ids;
+    }
+
+    /** Libellés / marquages / statuts de l'instance (filtrés côté serveur par le nom quand c'est possible). */
+    async namedObjects(kind, byName = null, ctx = this.newCtx()) {
+      // Liste complète : mise en cache (aperçus de l'éditeur, valeurs affichées des widgets)
+      if (!byName) {
+        if (!this._named) this._named = new Map();
+        if (!this._named.has(kind)) {
+          const p = this._namedObjects(kind, null, ctx);
+          this._named.set(kind, p);
+          p.catch(() => this._named.delete(kind));
+        }
+        return this._named.get(kind);
+      }
+      return this._namedObjects(kind, byName, ctx);
+    }
+
+    async _namedObjects(kind, byName, ctx) {
+      const N = NAMED[kind];
+      if (kind === 'status') {
+        const data = await this.gql(ctx, Q_STATUS_TEMPLATES, { first: 500 }, 'Résolution statuts');
+        return data.statusTemplates.edges.map((e) => e.node);
+      }
+      const q = kind === 'label' ? Q_LABELS : Q_MARKINGS;
+      const filters = byName ? fg('and', [{ key: [N.field], values: byName.names, operator: byName.match, mode: 'or' }]) : null;
+      const data = await this.gql(ctx, q, { first: 5000, filters }, `Résolution ${N.label.toLowerCase()}`);
+      return Object.values(data)[0].edges.map((e) => e.node);
     }
 
     idFilter(key, ids, negate) {
@@ -801,7 +876,7 @@
       };
     }
 
-    resetCaches() { this._mapping = null; this._suggest = new Map(); }
+    resetCaches() { this._mapping = null; this._suggest = new Map(); this._named = new Map(); }
 
     /**
      * Valeurs existantes en base pour les listes dynamiques, comme l'UI OpenCTI.
@@ -890,6 +965,8 @@
     label: { label: L('objectLabel'), get: (n) => (n.objectLabel?.length ? n.objectLabel.map((l) => l.value) : ['(aucun)']) },
     marking: { label: L('objectMarking'), get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
     status: { label: L('status'), get: (n) => [n.status?.template?.name || '(aucun)'] },
+    marking_type: { label: 'Type de marquage', get: (n) => (n.objectMarking?.length ? [...new Set(n.objectMarking.map((m) => m.definition_type || '(n/a)'))] : ['(aucun)']) },
+    author_type: { label: 'Type d’auteur', get: (n) => [n.createdBy?.entity_type || '(aucun)'] },
     report_types: { label: L('report_types'), get: (n) => (n.report_types?.length ? n.report_types : ['(aucun)']) },
     motivation: { label: L('primary_motivation'), get: (n) => [n.primary_motivation || '(aucune)'] },
     resource_level: { label: L('resource_level'), get: (n) => [n.resource_level || '(n/a)'] },
@@ -968,6 +1045,7 @@
   OD.Engine = Engine;
   OD.dsl = { describeQuery, describeCond, asList };
   OD.types = { TYPE_TREE, expandTypes, possibleRelations };
+  OD.match = { matchText, fold, MATCH_LABEL, matchProps, normColor, NAMED };
   OD.agg = { GROUP_BY, DATE_FIELDS, groupBy, timeline, timeSeries, periodKey };
   OD.text = { TEXT_FIELDS, searchValue };
   OD.queries = { DISPLAY_FIELDS, Q_OBJECTS, Q_CONTAINERS_OBJECTS, Q_RELATIONSHIPS };

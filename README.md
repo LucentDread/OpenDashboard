@@ -172,6 +172,24 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 - **tous les termes** (`"mode": "and"`) : un filtre par terme, combinés par ET ;
 - pour « ne contient pas » : **aucun** des termes.
 
+**Libellés, marquages, statuts, auteurs : motifs et critères.** Le nom se compare avec **est**, **commence par**, **contient** ou **finit par** (`"match"`), sans tenir compte de la casse ni des accents. Des **critères sur l’objet** s’ajoutent ou remplacent le nom (`"props"`) :
+
+| Objet | Critères (`props`) |
+|---|---|
+| libellé | `color` : couleurs (`#b91c1c`…) |
+| marquage | `type` (`TLP`, `PAP`, `statement`…), `color`, `level` : `{ "op": "gte" \| "lte" \| "eq", "value": 3 }` (ordre `x_opencti_order`) |
+| statut | `color` |
+| auteur | `type` : `Organization`, `Individual`, `System` |
+
+Exemples :
+- `{ "label": ["apt:"], "match": "starts_with" }` : les entités qui portent un libellé commençant par « apt: » ;
+- `{ "label": ["apt:", "secteur:"], "match": "starts_with", "mode": "and" }` : un libellé « apt:… » et un libellé « secteur:… » ;
+- `{ "label": [], "props": { "color": ["#1d4ed8"] } }` : un libellé bleu ;
+- `{ "marking": [], "props": { "type": ["TLP"], "level": { "op": "gte", "value": 3 } } }` : TLP:AMBER ou plus ;
+- `{ "author": [], "props": { "type": ["Organization"] } }` : un auteur qui est une organisation.
+
+L’éditeur affiche les objets de l’instance qui correspondent. Les motifs sont comparés dans le navigateur sur la liste des libellés ou marquages de l’instance (5 000 au plus) ; « est » reste filtré par OpenCTI. Pour les auteurs, le motif est envoyé à OpenCTI (filtre sur le nom des identités). La page **Recherche** propose les mêmes choix pour ses filtres Libellés, Marquages, Statuts et Auteurs, avec « exclure ».
+
 **Plusieurs valeurs : OU / ET.** Les champs à bulles des libellés, marquages, alias et attributs à vocabulaire (types de rapport, de malware…) proposent, dès deux valeurs, **au moins une (OU)** ou **toutes (ET)** (`"mode": "and"`). Exemple : `{ "label": ["ransomware", "espionnage"], "mode": "and" }` → les entités qui portent les deux libellés. La page Recherche propose la même bascule. Avec « exclure », aucune des valeurs.
 
 **Listes de choix.** Types, champs et valeurs proposées (libellés, marquages, statuts, auteurs, secteurs…) sont triés par ordre alphabétique ; les types et champs des observables sont regroupés à la fin (« Observables »). Dans un champ à bulles, cocher une valeur laisse la liste ouverte et garde la recherche saisie. La liste se ferme avec Échap, en cliquant ailleurs ou en passant à un autre champ.
@@ -269,6 +287,14 @@ Un résultat lié à plusieurs entités de valeurs différentes compte pour chac
 Exemple : requête « logiciels (observable) », Compter « leurs liens : relations, logiciel → entité liée, `has`, Vulnérabilités ». Le widget Nombre affiche le nombre de liens logiciel–vulnérabilité de la plateforme, et la répartition par éditeur affiche ces liens par éditeur. En barres verticales, il affiche ces liens par mois de création du logiciel. Quand la répartition porte sur le même lien que la mesure (une barre par vulnérabilité), chaque lien n’est compté qu’une fois.
 
 Les **observables** (logiciels, IPv4, domaines, URL, fichiers…) se requêtent comme les autres entités : types « … (observable) », « Tous observables », « Toutes entités et observables ». Champs : valeur, score, éditeur, version, CPE.
+
+**Valeurs affichées** (répartitions, sauf la carte) :
+
+- **seulement** les valeurs qui…, ou **toutes sauf** celles qui… : le nom de la valeur est, commence par, contient ou finit par (sans casse ni accents). Pour une répartition par libellé, marquage, statut ou auteur, des critères sur l’objet s’y ajoutent : couleur, type de marquage, niveau, type d’auteur. Exemple : répartition des rapports par libellé, seulement les libellés qui commencent par « apt: » ;
+- **masquer « (aucun) »** ;
+- **au plus n valeurs** (les plus grandes), le reste regroupé dans **« Autres »** si on le souhaite.
+
+Le filtre porte aussi sur les répartitions par entité liée (nom de l’entité, ou attribut choisi dans « Compter par »). Nouveaux attributs de répartition : **type de marquage** (TLP, PAP…) et **type d’auteur**.
 
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
 

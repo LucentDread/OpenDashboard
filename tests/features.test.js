@@ -279,12 +279,70 @@ async function main() {
       all.filter((n) => ['TLP:RED', 'TLP:GREEN'].every((m) => (n.objectMarking || []).some((x) => x.definition === m))).map((n) => n.id).sort());
   });
 
+  await check('libellés / marquages / auteurs : commence par, contient, finit par, critères', async () => {
+    const reps = (await engine.run({ type: 'Report' })).items;
+    const lbl = (n) => (n.objectLabel || []).map((l) => l.value);
+    const ids = async (where) => (await engine.run({ type: 'Report', where })).items.map((n) => n.id).sort();
+    const exp = (fn) => reps.filter(fn).map((n) => n.id).sort();
+    const apt = await ids({ label: ['APT:'], match: 'starts_with' });
+    assert.ok(apt.length > 2, 'jeu de test');
+    assert.deepEqual(apt, exp((n) => lbl(n).some((l) => l.startsWith('apt:'))));
+    assert.deepEqual(await ids({ label: ['sante'], match: 'contains' }), exp((n) => lbl(n).includes('secteur:santé')), 'accents ignorés');
+    assert.deepEqual(await ids({ label: ['-moth'], match: 'ends_with' }), exp((n) => lbl(n).includes('apt:copper-moth')));
+    assert.deepEqual(await ids({ label: ['apt:'], match: 'starts_with', negate: true }), exp((n) => !lbl(n).some((l) => l.startsWith('apt:'))));
+    // ET : un libellé apt: et un libellé secteur:
+    assert.deepEqual(await ids({ label: ['apt:', 'secteur:'], match: 'starts_with', mode: 'and' }),
+      exp((n) => lbl(n).some((l) => l.startsWith('apt:')) && lbl(n).some((l) => l.startsWith('secteur:'))));
+    // couleur seule (sans nom), puis nom + couleur
+    const blue = await ids({ label: [], props: { color: ['#1D4ED8'] } });
+    assert.deepEqual(blue, exp((n) => (n.objectLabel || []).some((l) => l.color === '#1d4ed8')));
+    assert.deepEqual(await ids({ label: ['fin'], match: 'contains', props: { color: ['#1d4ed8'] } }), exp((n) => lbl(n).includes('secteur:finance')));
+    // marquages : type, niveau
+    const mk = (n) => n.objectMarking || [];
+    assert.deepEqual(await ids({ marking: [], props: { type: ['PAP'] } }), exp((n) => mk(n).some((m) => m.definition_type === 'PAP')));
+    assert.ok((await ids({ marking: [], props: { type: ['PAP'] } })).length > 3);
+    const lvl = await ids({ marking: [], props: { type: ['TLP'], level: { op: 'gte', value: 3 } } });
+    assert.deepEqual(lvl, exp((n) => mk(n).some((m) => ['TLP:AMBER', 'TLP:RED'].includes(m.definition))));
+    assert.deepEqual(await ids({ marking: ['pap:'], match: 'starts_with', negate: true }), exp((n) => !mk(n).some((m) => m.definition_type === 'PAP')));
+    // statut commençant par, auteur par type
+    assert.deepEqual(await ids({ status: ['in_'], match: 'starts_with' }), exp((n) => n.status?.template?.name === 'IN_PROGRESS'));
+    assert.deepEqual(await ids({ author: [], props: { type: ['Organization'] } }), exp((n) => n.createdBy?.entity_type === 'Organization'));
+    assert.deepEqual(await ids({ author: ['soc'], match: 'starts_with' }), exp((n) => /^soc/i.test(n.createdBy?.name || '')));
+  });
+
+  await check('répartition : valeurs affichées (motif, critères), aucun, n premières + Autres', async () => {
+    const none = { time: { mode: 'none' } };
+    const w = (params) => ({ type: 'distribution-list', dataSelection: [{ query: { type: 'Report' } }], params: { ...none, attribute: 'label', ...params } });
+    const all = (await OD.widgets.compute(w({}), { engine })).groups;
+    const apt = (await OD.widgets.compute(w({ valueFilter: { names: ['apt:'], match: 'starts_with' } }), { engine })).groups;
+    assert.deepEqual(apt.map((g) => g.key).sort(), all.map((g) => g.key).filter((k) => k.startsWith('apt:')).sort());
+    assert.ok(apt.length === 3);
+    const notApt = (await OD.widgets.compute(w({ valueFilter: { names: ['apt:'], match: 'starts_with', negate: true }, hideNone: true }), { engine })).groups;
+    assert.ok(notApt.length && notApt.every((g) => !g.key.startsWith('apt:') && g.key !== '(aucun)'));
+    const blue = (await OD.widgets.compute(w({ valueFilter: { names: [], match: 'eq', props: { color: ['#1d4ed8'] } } }), { engine })).groups;
+    assert.deepEqual(blue.map((g) => g.key).sort(), all.map((g) => g.key).filter((k) => k.startsWith('secteur:')).sort());
+    const top = (await OD.widgets.compute(w({ maxValues: 3, others: true }), { engine })).groups;
+    assert.equal(top.length, 4);
+    assert.equal(top[3].key, 'Autres');
+    assert.equal(top.reduce((t, g) => t + g.count, 0), all.reduce((t, g) => t + g.count, 0));
+    // barres horizontales : mêmes règles
+    const hb = await OD.widgets.compute({ ...w({ maxValues: 2, others: true }), type: 'horizontal-bar' }, { engine });
+    assert.deepEqual(hb.keys.slice(-1), ['Autres']);
+    assert.equal(hb.keys.length, 3);
+    // types de marquage
+    const mt = (await OD.widgets.compute(w({ attribute: 'marking_type' }), { engine })).groups.map((g) => g.key).sort();
+    assert.deepEqual(mt, ['PAP', 'TLP']);
+    // répartition liée, comptée par libellé des malwares cités, filtrée
+    const lk = (await OD.widgets.compute({ type: 'distribution-list', dataSelection: [{ query: { type: 'Report' } }], params: { ...none, attribute: 'contained', linked: { targetType: 'Malware' }, valueFilter: { names: ['ransom'], match: 'contains' } } }, { engine })).groups;
+    assert.ok(lk.every((g) => /ransom/i.test(g.key)));
+  });
+
   await check('suggestions triées par ordre alphabétique, recherche des marquages', async () => {
     for (const kind of ['label', 'marking', 'status', 'author']) {
       const r = (await engine.suggest(kind, {})).map((o) => o.label);
       assert.deepEqual(r, r.slice().sort((a, b) => a.localeCompare(b, 'fr', { sensitivity: 'base', numeric: true })), kind);
     }
-    assert.deepEqual((await engine.suggest('marking', { search: 'red' })).map((o) => o.value), ['TLP:RED']);
+    assert.deepEqual((await engine.suggest('marking', { search: 'tlp:red' })).map((o) => o.value), ['TLP:RED']);
     assert.deepEqual((await engine.suggest('status', { search: 'progr' })).map((o) => o.value).every((v) => /progr/i.test(v)), true);
   });
 

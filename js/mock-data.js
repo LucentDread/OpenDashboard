@@ -416,6 +416,23 @@
     ['quartz-cdn.net', 'update-petal.com'].forEach((v) => orel('related-to', obs('Domain-Name', { value: v }), byName.QuartzLoader));
     void sw;
 
+    // Libellés préfixés (« apt: », « secteur: ») et marquages PAP : générateur séparé, données ci-dessus inchangées.
+    const rp = rng(6868);
+    const addLabel = (value, color) => { const l = { id: uuid(rp), standard_id: `label--${uuid(rp)}`, entity_type: 'Label', value, color }; labels.push(l); return l; };
+    const pref = [['apt:crimson-heron', '#b91c1c'], ['apt:copper-moth', '#b91c1c'], ['apt:hollow-reed', '#b91c1c'], ['secteur:énergie', '#1d4ed8'], ['secteur:finance', '#1d4ed8'], ['secteur:santé', '#1d4ed8']].map(([v, c]) => addLabel(v, c));
+    [['PAP:CLEAR', '#ffffff', 1], ['PAP:GREEN', '#2e7d32', 2], ['PAP:AMBER', '#d84315', 3], ['PAP:RED', '#c62828', 4]].forEach(([definition, color, order]) => markings.push({
+      id: uuid(rp), standard_id: `marking-definition--${uuid(rp)}`, entity_type: 'Marking-Definition', definition_type: 'PAP', definition, x_opencti_color: color, x_opencti_order: order,
+    }));
+    const PAP = markings.filter((m) => m.definition_type === 'PAP');
+    const reports = entities.filter((e) => e.entity_type === 'Report');
+    reports.forEach((rep, i) => {
+      // Le libellé apt: suit le mode opératoire cité dans le nom du rapport, quand il y en a un
+      const apt = pref.slice(0, 3).find((l) => rep.name.toLowerCase().includes(l.value.slice(4).replace('-', ' ')));
+      if (apt) rep.labels = [...rep.labels, apt.id];
+      if (rp() < 0.4) rep.labels = [...rep.labels, pref[3 + Math.floor(rp() * 3)].id];
+      if (i % 3 === 0) rep.markings = [...rep.markings, PAP[Math.floor(rp() * 4)].id];
+    });
+
     return { entities, relationships, labels, markings, vocabularies, bookmarks, statusTemplates, statuses, parents: PARENTS };
   }
 

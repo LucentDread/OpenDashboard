@@ -270,10 +270,11 @@
     if ('relationship' in out && !asList(out.relationship).length) delete out.relationship;
     if (out.negate === false) delete out.negate;
     if (out.field && !['nil', 'not_nil'].includes(out.op) && !asList(out.value).filter((v) => v !== '').length) return null;
-    if (out.label !== undefined && !asList(out.label).length) return null;
-    if (out.author !== undefined && !asList(out.author).length) return null;
-    if (out.marking !== undefined && !asList(out.marking).length) return null;
-    if (out.status !== undefined && !asList(out.status).length) return null;
+    // Objet nommé sans nom ni critère : condition vide. Avec seulement des critères (couleur…) : gardée.
+    const hasProps = out.props && Object.values(out.props).some((v) => (Array.isArray(v) ? v.length : v && v.value !== '' && v.value != null));
+    for (const k of ['label', 'author', 'marking', 'status']) {
+      if (out[k] !== undefined && !asList(out[k]).length && !hasProps) return null;
+    }
     return out;
   }
 
@@ -300,7 +301,7 @@
 
   // Sélecteur multi-valeurs alimenté par la base (libellés, marquages, vocabulaires…)
   // mode : { get() → true si « tous », set(bool) } → bascule « au moins une / toutes les valeurs » dès 2 valeurs.
-  function picker({ values, load, onChange, placeholder, freeText = false, single = false, preload = false, validate = null, mode = null }) {
+  function picker({ values, load, onChange, placeholder, freeText = false, single = false, preload = false, validate = null, mode = null, preferTyped = false }) {
     const missing = new Set();
     let selected = asList(values).filter((v) => v !== '' && v !== null && v !== undefined);
     const colors = new Map();
@@ -360,6 +361,8 @@
       emit();
       // Après un choix dans la liste : la liste reste ouverte et la recherche saisie est conservée,
       // pour cocher d'autres valeurs du même résultat.
+      // Motif saisi (commence par…) : le texte devient une bulle, on vide le champ.
+      if (fromList && !single && preferTyped && v === input.value.trim()) { input.value = ''; refresh(); }
       if (fromList && !single) input.focus();
     }
     function renderChips() {
@@ -378,7 +381,8 @@
       o.color ? h('i', { style: `background:${o.color}` }) : null,
       h('span', { class: 'plabel' }, o.label), o.hint ? h('small', {}, o.hint) : null));
       if (freeText && typed && !opts.some((o) => o.value === typed)) {
-        items.push(h('button', { type: 'button', class: 'pfree', onclick: (e) => { e.stopPropagation(); toggle(typed, { fromList: true }); } }, `Utiliser « ${typed} »`));
+        // Motif (commence par, contient…) : le texte saisi passe en premier
+        items[preferTyped ? 'unshift' : 'push'](h('button', { type: 'button', class: 'pfree', onclick: (e) => { e.stopPropagation(); toggle(typed, { fromList: true }); } }, `Utiliser « ${typed} »`));
       }
       if (!items.length) items.push(h('div', { class: 'pempty' }, loading ? 'Chargement…' : error ? `Erreur : ${error}` : 'Aucune valeur correspondante en base.'));
       list.replaceChildren(...items);
@@ -401,7 +405,8 @@
     function close() { list.hidden = true; root.classList.remove('open'); }
     root._close = close;
     // Le focus passe à un autre champ (Tab…) : on referme. Les clics dans la liste ne retirent pas le focus.
-    root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) { e.stopPropagation(); close(); input.blur(); } });
+    // Échap ferme la liste, pas la fenêtre (dialogue de l'éditeur de widget) qui la contient.
+    root.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !list.hidden) { e.preventDefault(); e.stopPropagation(); close(); input.blur(); } });
     root.addEventListener('focusout', (e) => { if (e.relatedTarget && !root.contains(e.relatedTarget)) close(); });
     input.addEventListener('focus', open);
     input.addEventListener('click', open);
@@ -410,7 +415,7 @@
       if (e.key === 'Enter') {
         e.preventDefault();
         const typed = input.value.trim();
-        const match = opts.find((o) => o.value.toLowerCase() === typed.toLowerCase()) || (typed ? opts[0] : null);
+        const match = opts.find((o) => o.value.toLowerCase() === typed.toLowerCase()) || (typed && !(preferTyped && freeText) ? opts[0] : null);
         if (match) toggle(match.value, { fromList: true }); else if (freeText && typed) toggle(typed, { fromList: true });
       } else if (e.key === 'Backspace' && !input.value && selected.length) toggle(selected[selected.length - 1]);
     });
@@ -747,6 +752,129 @@
     return h('button', { type: 'button', class: 'btn small ghost x', 'aria-label': 'Supprimer la condition', onclick: () => { list.splice(i, 1); renderBuilder(); } }, '✕');
   }
 
+  // ---------------------------------------------------------------------------
+  // Objets nommés (libellés, marquages, statuts, auteurs) : opérateur sur le nom + critères
+  // ---------------------------------------------------------------------------
+  const MATCH_OPS = [['eq', 'est'], ['starts_with', 'commence par'], ['contains', 'contient'], ['ends_with', 'finit par']];
+  const NAMED_UI = {
+    label: { one: 'libellé', the: 'le libellé', many: 'libellés', ph: 'choisir des libellés…' },
+    marking: { one: 'marquage', the: 'le marquage', many: 'marquages', ph: 'choisir des marquages…' },
+    status: { one: 'statut', the: 'le statut', many: 'statuts', ph: 'choisir des statuts…' },
+    author: { one: 'auteur', the: 'l’auteur', many: 'auteurs', ph: 'choisir des auteurs…' },
+  };
+  const AUTHOR_TYPES = [['Organization', 'Organisation'], ['Individual', 'Individu'], ['System', 'Système']];
+  const MATCH_PH = { starts_with: 'début du nom (un par bulle)…', contains: 'texte contenu dans le nom…', ends_with: 'fin du nom…' };
+
+  /** Valeurs distinctes d'une propriété (couleur, type) parmi les objets nommés de l'instance. */
+  async function propOptions(kind, prop, q) {
+    if (kind === 'author' && prop === 'type') return AUTHOR_TYPES.map(([v, l]) => ({ value: v, label: l, hint: v }));
+    const N = OD.match.NAMED[kind];
+    const objs = await engine.namedObjects(kind);
+    const by = new Map();
+    for (const n of objs) {
+      const v = prop === 'color' ? OD.match.normColor(n.color ?? n.x_opencti_color) : n.definition_type;
+      if (!v || v === '#') continue;
+      if (!by.has(v)) by.set(v, []);
+      by.get(v).push(n[N.field]);
+    }
+    const qq = (q || '').toLowerCase();
+    return [...by].filter(([v, names]) => !qq || v.toLowerCase().includes(qq) || names.some((x) => String(x).toLowerCase().includes(qq)))
+      .sort((a, b) => a[0].localeCompare(b[0], 'fr', { sensitivity: 'base' }))
+      .map(([v, names]) => ({ value: v, label: v, color: prop === 'color' ? v : null, hint: names.slice(0, 3).join(', ') + (names.length > 3 ? ` +${names.length - 3}` : '') }));
+  }
+
+  /**
+   * Critères sur l'objet nommé : couleur, type de marquage, niveau de marquage, type d'auteur.
+   * props est modifié en place ; onChange() après chaque modification.
+   */
+  function propsEditor(kind, props, onChange) {
+    const N = OD.match.NAMED[kind];
+    const rows = [];
+    const lab = (t) => h('span', { class: 'props-lab' }, t);
+    const set = (k, v) => { if (v === undefined || (Array.isArray(v) && !v.length)) delete props[k]; else props[k] = v; onChange(); };
+    if (N.props.includes('type')) {
+      rows.push(h('div', { class: 'props-row' }, lab(kind === 'author' ? 'type d’auteur' : 'type'),
+        picker({ values: props.type || [], placeholder: kind === 'author' ? 'organisation, individu…' : 'TLP, PAP…', preload: true, freeText: kind !== 'author', load: (q) => propOptions(kind, 'type', q), onChange: (arr) => set('type', arr) })));
+    }
+    if (N.props.includes('color')) {
+      rows.push(h('div', { class: 'props-row' }, lab('couleur'),
+        picker({ values: props.color || [], placeholder: 'couleur (#rrggbb)…', preload: true, freeText: true, load: (q) => propOptions(kind, 'color', q), onChange: (arr) => set('color', arr.map(OD.match.normColor)) })));
+    }
+    if (N.props.includes('level')) {
+      const lv = props.level || { op: 'gte', value: '' };
+      const num = h('input', { type: 'number', min: 0, step: 1, value: lv.value ?? '', placeholder: '—', 'aria-label': 'Niveau du marquage', class: 'props-num',
+        oninput: (e) => { const v = e.target.value; set('level', v === '' ? undefined : { op: lv.op, value: Number(v) }); } });
+      rows.push(h('div', { class: 'props-row' }, lab('niveau'),
+        sel([['gte', '≥'], ['lte', '≤'], ['eq', '=']], lv.op, (v) => { lv.op = v; if (props.level) set('level', { ...props.level, op: v }); }, { 'aria-label': 'Comparaison du niveau', class: 'props-op' }),
+        num, h('small', { class: 'muted' }, 'ordre du marquage (x_opencti_order) : TLP:CLEAR = 1 … TLP:RED = 4')));
+    }
+    return h('div', { class: 'props-ed' }, rows);
+  }
+
+  /**
+   * Éditeur partagé : explorateur, Recherche, valeurs affichées des widgets.
+   * m = { names: [], match: 'eq', props: {}, mode } (modifié en place) ; onChange(m).
+   * opts : { modeToggle, matchOps, defaultMatch, withProps, compact }
+   */
+  function namedEditor(kind, m, onChange, opts = {}) {
+    const U = NAMED_UI[kind] || { one: 'valeur', many: 'valeurs', ph: 'valeurs…' };
+    m.props = m.props || {};
+    const box = h('div', { class: 'named-ed' });
+    const prev = h('div', { class: 'named-prev muted', hidden: true });
+    let seq = 0;
+    // Aperçu : objets de l'instance qui correspondent (motif ou critères)
+    const preview = () => {
+      const match = m.match || opts.defaultMatch || 'eq';
+      const names = (m.names || []).filter(Boolean);
+      const hasProps = Object.keys(m.props || {}).length > 0;
+      if (!NAMED_UI[kind] || kind === 'author' || opts.withProps === false || (match === 'eq' && !hasProps) || (!names.length && !hasProps)) { prev.hidden = true; return; }
+      const id = ++seq;
+      prev.hidden = false; prev.textContent = '…';
+      const U2 = NAMED_UI[kind];
+      engine.resolveNamed(kind, names, match, undefined, m.props).then(async (ids) => {
+        const objs = await engine.namedObjects(kind);
+        if (id !== seq) return;
+        const N = OD.match.NAMED[kind];
+        const found = objs.filter((n) => ids.includes(n.id)).map((n) => n[N.field]);
+        prev.textContent = found.length ? `${found.length} ${found.length > 1 ? U2.many : U2.one} : ${found.slice(0, 12).join(', ')}${found.length > 12 ? '…' : ''}` : `Aucun ${U2.one} ne correspond.`;
+      }).catch(() => { prev.hidden = true; });
+    };
+    const fire = () => { onChange(m); preview(); };
+    const load = (q) => (NAMED_UI[kind] ? engine.suggest(kind, { search: q }) : Promise.resolve([]));
+    const draw = () => {
+      const match = m.match || opts.defaultMatch || 'eq';
+      const exact = match === 'eq';
+      const mode = opts.modeToggle ? { get: () => m.mode === 'and', set: (all) => { if (all) m.mode = 'and'; else delete m.mode; fire(); }, negated: opts.negated || null } : null;
+      const pk = picker({ values: m.names || [], placeholder: exact ? U.ph : MATCH_PH[match] || U.ph, preload: kind !== 'author' && exact, freeText: !exact || !!opts.freeText, preferTyped: !exact,
+        load, mode, onChange: (arr) => { m.names = arr; if (arr.length < 2) delete m.mode; fire(); } });
+      const opSel = sel(opts.matchOps || MATCH_OPS, match, (v) => { m.match = v; fire(); draw(); }, { 'aria-label': `Comparaison du nom (${U.one})`, class: 'named-op' });
+      const parts = [h('div', { class: 'named-line' }, opSel, pk)];
+      if (opts.withProps !== false && NAMED_UI[kind]) {
+        const has = Object.keys(m.props).length > 0;
+        const det = h('details', { class: 'named-props', open: has ? 'open' : null },
+          h('summary', {}, has ? `Critères sur ${U.the} (${OD.match.NAMED[kind].props.filter((k) => m.props[k] !== undefined).length})` : `+ critères sur ${U.the} (${kind === 'author' ? 'type' : kind === 'marking' ? 'type, couleur, niveau' : 'couleur'})`),
+          propsEditor(kind, m.props, fire));
+        parts.push(det);
+      }
+      parts.push(prev);
+      box.replaceChildren(...parts);
+      preview();
+    };
+    draw();
+    return box;
+  }
+  /** Condition du DSL ↔ modèle de namedEditor */
+  function namedModel(c, key) {
+    return { names: asList(c[key]).filter((v) => v !== ''), match: c.match || 'eq', props: c.props ? clone(c.props) : {}, mode: c.mode };
+  }
+  function applyNamed(c, key, m) {
+    c[key] = m.names || [];
+    if (m.match && m.match !== 'eq') c.match = m.match; else delete c.match;
+    const props = Object.fromEntries(Object.entries(m.props || {}).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
+    if (Object.keys(props).length) c.props = props; else delete c.props;
+    if (m.mode === 'and' && c[key].length > 1) c.mode = 'and'; else delete c.mode;
+  }
+
   function negateBox(c, label) {
     return h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!c.negate, onchange: (e) => { c.negate = e.target.checked; syncDraft(); } }), label);
   }
@@ -776,13 +904,13 @@
       marking: ['marquage', 'choisir des marquages…', (q) => engine.suggest('marking', { search: q })],
       status: ['statut', 'choisir des statuts…', (q) => engine.suggest('status', { search: q })],
     };
-    for (const [key, [kind, ph, load]] of Object.entries(DYN)) {
+    for (const [key, [kind]] of Object.entries(DYN)) {
       if (c[key] !== undefined) {
+        const m = namedModel(c, key);
         return h('div', { class: 'cond' },
           h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, kind), negateBox(c, 'exclure'), removeBtn(list, i)),
-          picker({ values: c[key], load, placeholder: ph, preload: key !== 'author', onChange: (arr) => { c[key] = arr; if (arr.length < 2) delete c.mode; syncDraft(); },
-            // Libellés et marquages : une entité en porte plusieurs → « toutes (ET) » a un sens.
-            mode: MULTI_DYN.has(key) ? modeOf(c) : null }));
+          // Libellés et marquages : une entité en porte plusieurs → « toutes (ET) » a un sens.
+          namedEditor(key, m, () => { applyNamed(c, key, m); syncDraft(); }, { modeToggle: MULTI_DYN.has(key), negated: () => !!c.negate || c.op === 'not_eq' }));
       }
     }
     if (c.relatedTo) {
@@ -1086,7 +1214,7 @@
 
   const app = {
     openctiLink, openctiUrl,
-    h, $, $$, store, clone, toast, copy, picker, sel, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
+    h, $, $$, store, clone, toast, copy, picker, sel, namedEditor, propsEditor, MATCH_OPS, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
     resultsTable, tlpChip, statusChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
     currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,
     exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(); go('explorateur'); runExplorer(); },

@@ -770,6 +770,38 @@
     return h('div', { class: 'field' }, head, h('div', { class: 'rel-edit' }, parts), h('p', { class: 'muted', style: 'margin:0' }, help));
   }
 
+  /**
+   * Valeurs affichées d'une répartition : filtre sur le nom de la valeur (est / commence par / contient /
+   * finit par), critères sur l'objet nommé (couleur, type, niveau), « (aucun) » masqué, n premières valeurs.
+   */
+  function valuesEditor(w) {
+    const p = w.params;
+    const keyAttr = ['related', 'container', 'contained'].includes(p.attribute) ? (p.linkedAttribute || 'entity') : (p.attribute || 'entity_type');
+    const named = ['label', 'marking', 'status', 'author'].includes(keyAttr) ? keyAttr : null;
+    const what = named ? { label: 'libellés', marking: 'marquages', status: 'statuts', author: 'auteurs' }[named] : 'valeurs';
+    const vf = p.valueFilter;
+    const kind = !vf ? 'all' : vf.negate ? 'except' : 'only';
+    const parts = [h('label', { class: 'field' }, h('span', {}, 'Valeurs affichées'),
+      app.sel([['all', `toutes les ${what}`], ['only', `seulement les ${what} qui…`], ['except', `toutes sauf les ${what} qui…`]], kind, (v) => {
+        if (v === 'all') delete p.valueFilter;
+        else p.valueFilter = { names: vf?.names || [], match: vf?.match || (named ? 'starts_with' : 'contains'), props: vf?.props || {}, negate: v === 'except' };
+        renderEditor();
+      }, { 'aria-label': 'Valeurs affichées' }))];
+    if (vf) {
+      parts.push(app.namedEditor(named || 'value', vf, () => {}, { withProps: !!named, freeText: true }));
+      parts.push(h('p', { class: 'muted', style: 'margin:0' }, named
+        ? `Exemples : libellés qui commencent par « apt: » ; libellés de couleur rouge ; marquages de type PAP. Le nom se compare sans tenir compte de la casse ni des accents.`
+        : 'Le nom de chaque valeur (barre, part…) se compare sans tenir compte de la casse ni des accents.'));
+    }
+    const num = h('input', { type: 'number', min: 1, step: 1, value: p.maxValues || '', placeholder: 'toutes', 'aria-label': 'Nombre maximal de valeurs', style: 'width:90px',
+      oninput: (e) => { const v = parseInt(e.target.value, 10); if (v > 0) p.maxValues = v; else delete p.maxValues; } });
+    parts.push(h('div', { class: 'btn-row' },
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!p.hideNone, onchange: (e) => { if (e.target.checked) p.hideNone = true; else delete p.hideNone; } }), 'Masquer « (aucun) »'),
+      h('label', { class: 'check' }, 'Au plus', num, 'valeurs'),
+      h('label', { class: 'check' }, h('input', { type: 'checkbox', checked: !!p.others, onchange: (e) => { if (e.target.checked) p.others = true; else delete p.others; } }), 'Regrouper le reste dans « Autres »')));
+    return h('div', { class: 'field' }, parts);
+  }
+
   function paramsSection(w, T) {
     const p = w.params;
     const fieldWrap = (label, input) => h('label', { class: 'field' }, h('span', {}, label), input);
@@ -808,6 +840,7 @@
         if (p.attribute === 'related') parts.push(relatedEditor(w));
         if (p.attribute === 'container' || p.attribute === 'contained') parts.push(linkedEditor(w, srcIsContainer));
         if (['related', 'container', 'contained'].includes(p.attribute)) parts.push(countByEditor(w, opts));
+        parts.push(valuesEditor(w));
       }
       if (w.type === 'tree') parts.push(check('Une couleur par case (distributed)', 'distributed', true));
     }

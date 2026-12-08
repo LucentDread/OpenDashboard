@@ -9,7 +9,7 @@
   const OD = (root.OD = root.OD || {});
   let app, h, $;
   const st = {
-    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, since: '', text: '',
+    q: '', type: null, sort: '_score', labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, named: {}, since: '', text: '',
     items: [], cursor: null, total: 0, facets: [], seq: 0, entityId: null, ran: false,
   };
   const L = (k) => OD.LABELS.label(k);
@@ -41,10 +41,18 @@
   async function filters() {
     const conds = [];
     const m = (k) => (st.modes[k] ? { mode: 'and' } : {});
-    if (st.labels.length) conds.push({ label: st.labels, ...m('labels') });
-    if (st.markings.length) conds.push({ marking: st.markings, ...m('markings') });
-    if (st.statuses.length) conds.push({ status: st.statuses });
-    if (st.authors.length) conds.push({ author: st.authors });
+    // Libellés, marquages, statuts, auteurs : nom (est / commence par / contient / finit par) et critères
+    for (const [kind, nm] of Object.entries(st.named)) {
+      const names = (nm.names || []).filter(Boolean);
+      const props = Object.fromEntries(Object.entries(nm.props || {}).filter(([, v]) => v !== undefined && !(Array.isArray(v) && !v.length)));
+      if (!names.length && !Object.keys(props).length) continue;
+      const c = { [kind]: names };
+      if (nm.match && nm.match !== 'eq') c.match = nm.match;
+      if (Object.keys(props).length) c.props = props;
+      if (nm.mode === 'and' && names.length > 1) c.mode = 'and';
+      if (nm.negate) c.negate = true;
+      conds.push(c);
+    }
     // Attributs à vocabulaire (motivation, types…) : valeurs proposées par l'instance
     Object.entries(st.attrs).forEach(([field, values]) => { if (values.length) conds.push({ field, op: 'eq', value: values, ...m(`attr:${field}`) }); });
     // Description et contenu principal : recherche plein texte (contains → search dans le moteur)
@@ -219,12 +227,24 @@
     $('#s-text').addEventListener('input', (e) => { clearTimeout(textTimer); textTimer = setTimeout(() => { st.text = e.target.value.trim(); run(); }, 400); });
     // Bascule OU / ET (libellés, marquages, attributs à plusieurs valeurs)
     const modeFor = (k) => ({ get: () => !!st.modes[k], set: (all) => { st.modes[k] = all; run(); } });
-    const pk = (key, kind, ph) => app.picker({ values: [], placeholder: ph, preload: true, load: (q) => app.engine.suggest(kind, { search: q }), onChange: (v) => { st[key] = v; run(); },
-      mode: ['labels', 'markings'].includes(key) ? modeFor(key) : null });
-    $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
-    $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
-    $('#s-statuses').append(pk('statuses', 'status', 'Statuts…'));
-    $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
+    const TITLES = { label: 'Libellés', marking: 'Marquages', status: 'Statuts', author: 'Auteurs' };
+    const pk = (kind) => {
+      st.named[kind] = { names: [], match: 'eq', props: {} };
+      const nm = st.named[kind];
+      let timer2;
+      const changed = () => { clearTimeout(timer2); timer2 = setTimeout(run, 250); };
+      return h('div', { class: 's-named' },
+        h('div', { class: 's-attr-head' }, TITLES[kind],
+          h('label', { class: 'check s-neg' }, h('input', { type: 'checkbox', onchange: (e) => { nm.negate = e.target.checked; run(); } }), 'exclure')),
+        app.namedEditor(kind, nm, changed, { modeToggle: kind === 'label' || kind === 'marking', negated: () => !!nm.negate }));
+    };
+    const mountNamed = () => {
+      $('#s-labels').replaceChildren(pk('label'));
+      $('#s-markings').replaceChildren(pk('marking'));
+      $('#s-statuses').replaceChildren(pk('status'));
+      $('#s-authors').replaceChildren(pk('author'));
+    };
+    mountNamed();
     // Autres attributs : un filtre par champ à vocabulaire, valeurs lues dans OpenCTI (ou le mock)
     const vocab = OD.LABELS.VOCAB_FIELDS;
     const attrOptions = () => [['', 'Choisir…'], ...Object.keys(vocab).filter((k) => !(k in st.attrs)).map((k) => [k, L(k)]).sort((a, b) => a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }))];
@@ -242,14 +262,10 @@
     renderAttrAdd();
     $('#s-attr-add').addEventListener('change', (e) => { if (e.target.value) addAttr(e.target.value); });
     $('#s-reset').addEventListener('click', () => {
-      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, since: '', text: '' });
+      Object.assign(st, { q: '', type: null, labels: [], markings: [], statuses: [], authors: [], attrs: {}, modes: {}, named: {}, since: '', text: '' });
       $('#s-attrs').replaceChildren(); renderAttrAdd();
       $('#s-q').value = ''; $('#s-since').value = ''; $('#s-text').value = '';
-      ['#s-labels', '#s-markings', '#s-statuses', '#s-authors'].forEach((s) => $(s).replaceChildren());
-      $('#s-labels').append(pk('labels', 'label', 'Libellés…'));
-      $('#s-markings').append(pk('markings', 'marking', 'Marquages…'));
-    $('#s-statuses').append(pk('statuses', 'status', 'Statuts…'));
-      $('#s-authors').append(pk('authors', 'author', 'Auteurs…'));
+      mountNamed();
       run();
     });
   }

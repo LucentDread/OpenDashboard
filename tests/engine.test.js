@@ -135,7 +135,7 @@ async function main() {
     });
     console.log('ok   table des relations (instance = embarquée, mock conforme)');
 
-    assert.equal((await engine.suggest('label')).length, 7);
+    assert.equal((await engine.suggest('label')).length, 13);
     assert.deepEqual((await engine.suggest('label', { search: 'ransom' })).map((o) => o.value), ['ransomware']);
     assert.ok((await engine.suggest('marking')).some((o) => o.value === 'TLP:RED'));
     assert.deepEqual((await engine.suggest('author')).map((o) => o.value).sort(), ['CERT-Lumen', 'Halcyon Threat Intel', 'SOC interne (mock)']);

@@ -322,6 +322,40 @@
     if (isGroup(c)) return groupClause(c, subject, ctx, parentMode, trailing);
     if (c.field) return fieldClause(c, subject.g, ctx);
     const neg = !!c.negate || c.op === 'not_eq';
+    // Libellé / marquage / statut / auteur : motif sur le nom (commence par, contient, finit par)
+    // et/ou critères (couleur, type de marquage, niveau, type d'auteur).
+    const hasProps = c.props && Object.values(c.props).some((v) => (Array.isArray(v) ? v.length : v && v.value !== '' && v.value != null));
+    if ((c.match && c.match !== 'eq') || hasProps) {
+      const kind = ['label', 'marking', 'status', 'author'].find((k) => c[k] !== undefined);
+      if (kind) {
+        const v = asList(c[kind]).filter((x) => x !== '');
+        const match = c.match || 'eq';
+        const PART = { eq: 'nommé', starts_with: 'commençant par', contains: 'contenant', ends_with: 'se terminant par' }[match] || match;
+        const VERB = { eq: ['est', 'n’est pas'], starts_with: ['commence par', 'ne commence pas par'], contains: ['contient', 'ne contient pas'], ends_with: ['finit par', 'ne finit pas par'] }[match] || [match, `pas ${match}`];
+        const pr = c.props || {};
+        const AUTHOR = { Organization: 'une organisation', Individual: 'un individu', System: 'un système' };
+        const crit = [];
+        if (asList(pr.type).length) crit.push(kind === 'author' ? null : `de type ${joinValues(asList(pr.type), ctx)}`);
+        if (asList(pr.color).length) crit.push(`de couleur ${joinValues(asList(pr.color), ctx)}`);
+        if (pr.level && pr.level.value !== '' && pr.level.value != null) crit.push(`de niveau ${{ gte: 'supérieur ou égal à', lte: 'inférieur ou égal à' }[pr.level.op] || 'égal à'} ${ctx.t(String(pr.level.value))}`);
+        const critTxt = crit.filter(Boolean).join(' et ');
+        if (kind === 'label' || kind === 'marking') {
+          const n = kind === 'label' ? 'libellé' : 'marquage';
+          const one = (x) => [x !== undefined ? `${PART} ${ctx.q(x)}` : '', critTxt].filter(Boolean).join(' ');
+          if (neg) return `qui ne portent aucun ${n} ${[v.length ? `${PART} ${joinValues(v, ctx)}` : '', critTxt].filter(Boolean).join(' ')}`;
+          if (c.mode === 'and' && v.length > 1) return `qui portent ${v.map((x) => `un ${n} ${one(x)}`).join(' et ')}`;
+          return `qui portent un ${n} ${[v.length ? `${PART} ${joinValues(v, ctx)}` : '', critTxt].filter(Boolean).join(' ')}`;
+        }
+        const parts = [];
+        if (v.length) parts.push(`${kind === 'status' ? 'le statut' : 'le nom de l’auteur'} ${VERB[neg ? 1 : 0]} ${joinValues(v, ctx, neg ? 'ni' : 'ou')}`);
+        if (kind === 'author' && asList(pr.type).length) {
+          const t = asList(pr.type).map((x) => AUTHOR[x] || ctx.q(x));
+          parts.push(`l’auteur ${neg ? 'n’est pas' : 'est'} ${t.length > 1 ? `${t.slice(0, -1).join(', ')} ${neg ? 'ni' : 'ou'} ${t[t.length - 1]}` : t[0]}`);
+        }
+        if (kind === 'status' && critTxt) parts.push(`le statut ${neg ? 'n’est pas' : 'est'} ${critTxt}`);
+        return `dont ${parts.join(' et dont ')}`;
+      }
+    }
     if (c.label !== undefined) {
       const v = asList(c.label);
       const what = v.length > 1 ? (c.mode === 'and' && !neg ? `tous les libellés ${joinValues(v, ctx, 'et')}` : `l’un des libellés ${joinValues(v, ctx)}`) : `le libellé ${joinValues(v, ctx)}`;

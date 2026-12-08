@@ -21,6 +21,14 @@ const cases = [
     { label: ['ransomware', 'espionnage'], mode: 'and' }, { marking: ['TLP:RED', 'PAP:RED'], mode: 'and' },
     { field: 'report_types', op: 'eq', value: ['threat-report', 'internal-report'], mode: 'and' }] } }),
     'les rapports qui portent tous les libellés « ransomware » et « espionnage », qui portent tous les marquages « TLP:RED » et « PAP:RED » et dont le type de rapport comprend « threat-report » et « internal-report »'],
+  ['libellé / marquage / statut / auteur : motifs', P({ type: 'Report', where: { all: [
+    { label: ['apt:'], match: 'starts_with' }, { label: ['apt:', 'secteur:'], match: 'starts_with', mode: 'and' },
+    { marking: ['PAP'], match: 'contains', negate: true }, { status: ['_PROGRESS'], match: 'ends_with' }, { author: ['soc'], match: 'starts_with' }] } }),
+    'les rapports qui portent un libellé commençant par « apt: », qui portent un libellé commençant par « apt: » et un libellé commençant par « secteur: », qui ne portent aucun marquage contenant « PAP », dont le statut finit par « _PROGRESS » et dont le nom de l’auteur commence par « soc »'],
+  ['critères : couleur, type, niveau, type d’auteur', P({ type: 'Report', where: { all: [
+    { label: [], props: { color: ['#1d4ed8'] } }, { marking: [], props: { type: ['PAP'], level: { op: 'gte', value: 3 } } },
+    { author: [], props: { type: ['Organization', 'Individual'] } }, { label: ['fin'], match: 'contains', props: { color: ['#1d4ed8'] }, negate: true }] } }),
+    'les rapports qui portent un libellé de couleur « #1d4ed8 », qui portent un marquage de type « PAP » et de niveau supérieur ou égal à 3, dont l’auteur est une organisation ou un individu et qui ne portent aucun libellé contenant « fin » de couleur « #1d4ed8 »'],
   ['statut', P({ type: 'Report', where: { status: ['NEW', 'IN_PROGRESS'] } }),
     'les rapports dont le statut est « NEW » ou « IN_PROGRESS »'],
   ['exemple MOA / QuartzLoader (parenthèses de désambiguïsation)', P(ex['moa-quartzloader']),
