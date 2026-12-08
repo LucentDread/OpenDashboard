@@ -164,6 +164,7 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 | `relatedTo` | relation avec le résultat d’une sous-requête ; `relationship` (types) et `direction` (`out` : l’entité est la source, `in` : elle est la cible, `both` par défaut) facultatifs | `both` : `regardingOf` ; `out`/`in` : `stixCoreRelationships(toId / fromId)` |
 | `containedIn` | l’entité figure dans un conteneur (rapport, grouping…) issu d’une sous-requête | lecture de `objects` des conteneurs → `ids` |
 | `contains` | le conteneur contient un résultat d’une sous-requête | `objects` |
+| `citesRelation` | le conteneur cite une relation : `{ "relationship": ["targets"], "from": {…}, "to": {…} }` (sous-requêtes facultatives) | relations résolues (`stixCoreRelationships`) → `objects` |
 | `all` / `any` | ET / OU, imbriquables | `FilterGroup` |
 
 **Plusieurs termes de recherche.** Pour les recherches textuelles (« contient », « ne contient pas », « commence par », « finit par » sur le nom, un alias, la description, le contenu principal…), la valeur se saisit **un terme par ligne**. Avec plusieurs termes :
@@ -277,6 +278,8 @@ Pour une entité liée, **Compter par** choisit :
 - **chaque entité** : une valeur par entité liée, qui compte le nombre de résultats distincts. Exemple : requête « rapports au statut IN_PROGRESS », répartition « entité contenue : Malware » → nombre de rapports IN_PROGRESS qui citent chaque malware.
 - **un attribut de l’entité liée** (statut, libellé, marquage, auteur, type…) : une valeur par attribut, qui compte les résultats liés à au moins une entité ayant cette valeur. Exemple : requête « malwares », répartition « conteneur : Rapport », comptée par statut → nombre de malwares cités dans des rapports de chaque statut.
 
+  - *entité au bout d’une relation citée*, quand les résultats sont des conteneurs : les relations que le rapport cite (comme après un import STIX), avec le type de relation, l’extrémité (cible, source, les deux) et le type de l’entité. Seules les relations présentes dans les résultats comptent, pas celles du reste de la plateforme.
+
 Un résultat lié à plusieurs entités de valeurs différentes compte pour chacune. Les résultats sans entité liée n’apparaissent pas. Le nombre de conteneurs lus par entité est limité à 500 : au-delà, le widget signale « ⚠ comptes partiels ».
 
 **Compter** (Nombre, répartitions, séries temporelles) choisit ce qui est compté :
@@ -297,6 +300,15 @@ Les **observables** (logiciels, IPv4, domaines, URL, fichiers…) se requêtent 
 Le filtre porte aussi sur les répartitions par entité liée (nom de l’entité, ou attribut choisi dans « Compter par »). Nouveaux attributs de répartition : **type de marquage** (TLP, PAP…) et **type d’auteur**.
 
 Pour compter des entités **par mois** (ou par jour, semaine…), utilisez Barres verticales, Courbes, Aires ou Carte de chaleur, puis choisissez la date de l’axe et l’intervalle dans l’éditeur du widget. Dans les versions précédentes du POC, cette vue s’appelait « Chronologie ».
+
+**Carte : pays à colorer.**
+
+| Choix | Chaque pays compte | Exemple |
+|---|---|---|
+| liés par une relation | les résultats reliés au pays, d’après toutes les relations de la plateforme | MOA → cible → pays |
+| au bout des relations citées dans les résultats | les rapports filtrés qui citent une relation vers le pays | pays ciblés dans les rapports « ransomware » |
+| contenus dans les résultats | les rapports filtrés qui contiennent le pays | pays mentionnés dans les rapports |
+| les résultats eux-mêmes | 1 par pays de la requête (ou ses liens, avec « Compter : leurs liens ») | requête sur des pays |
 
 La carte reconnaît les pays par leurs codes ISO dans `x_opencti_aliases` (comme OpenCTI), sinon par leur nom en français ou en anglais. Elle se zoome et se déplace à la molette, au doigt ou avec ses boutons.
 

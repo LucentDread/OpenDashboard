@@ -423,6 +423,12 @@
     [['PAP:CLEAR', '#ffffff', 1], ['PAP:GREEN', '#2e7d32', 2], ['PAP:AMBER', '#d84315', 3], ['PAP:RED', '#c62828', 4]].forEach(([definition, color, order]) => markings.push({
       id: uuid(rp), standard_id: `marking-definition--${uuid(rp)}`, entity_type: 'Marking-Definition', definition_type: 'PAP', definition, x_opencti_color: color, x_opencti_order: order,
     }));
+    // Comme un import STIX : un conteneur cite aussi les relations entre les entités qu'il contient.
+    entities.filter((e) => Array.isArray(e.objects)).forEach((c) => {
+      const inside = new Set(c.objects);
+      const rels = relationships.filter((rl) => inside.has(rl.fromId) && inside.has(rl.toId)).map((rl) => rl.id);
+      c.objects = [...c.objects, ...rels];
+    });
     const PAP = markings.filter((m) => m.definition_type === 'PAP');
     const reports = entities.filter((e) => e.entity_type === 'Report');
     reports.forEach((rep, i) => {

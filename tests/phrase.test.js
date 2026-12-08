@@ -29,6 +29,8 @@ const cases = [
     { label: [], props: { color: ['#1d4ed8'] } }, { marking: [], props: { type: ['PAP'], level: { op: 'gte', value: 3 } } },
     { author: [], props: { type: ['Organization', 'Individual'] } }, { label: ['fin'], match: 'contains', props: { color: ['#1d4ed8'] }, negate: true }] } }),
     'les rapports qui portent un libellé de couleur « #1d4ed8 », qui portent un marquage de type « PAP » et de niveau supérieur ou égal à 3, dont l’auteur est une organisation ou un individu et qui ne portent aucun libellé contenant « fin » de couleur « #1d4ed8 »'],
+  ['cite une relation', P({ type: 'Report', where: { citesRelation: { relationship: ['targets'], from: { type: 'Intrusion-Set' }, to: { type: 'Country', where: { field: 'name', op: 'eq', value: 'France' } } } } }),
+    'les rapports qui citent une relation « targets » de modes opératoires vers des pays (dont le nom est « France »)'],
   ['statut', P({ type: 'Report', where: { status: ['NEW', 'IN_PROGRESS'] } }),
     'les rapports dont le statut est « NEW » ou « IN_PROGRESS »'],
   ['exemple MOA / QuartzLoader (parenthèses de désambiguïsation)', P(ex['moa-quartzloader']),

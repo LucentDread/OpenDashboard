@@ -12,6 +12,7 @@
   'use strict';
   const OD = (root.OD = root.OD || {});
   const WG = () => OD.widgets;
+  const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const ROW = 72, GAP = 14;
   let app, h, $, $$;
   let state, layoutMode = false;
@@ -704,6 +705,34 @@
       srcIsContainer ? null : h('div', { class: 'note' }, 'Seuls les résultats qui sont des conteneurs (rapports, groupements…) contiennent des entités : choisissez un type de conteneur dans la requête.'));
   }
 
+  /**
+   * Relation citée dans le conteneur (containedRel) : type de relation, extrémité retenue, type de l'entité.
+   * target : objet modifié (p.linked, ou p.measure pour « Compter »).
+   */
+  function relInContainerFields(target, { fixedTarget, srcIsContainer = true, onChange = renderEditor } = {}) {
+    if (fixedTarget) target.targetType = fixedTarget;
+    const end = target.end || 'to';
+    const tt = target.targetType || 'Stix-Core-Object';
+    const { out, in: inn } = OD.types.possibleRelations(app.relMap().mapping, 'Stix-Core-Object', tt);
+    const rels = end === 'to' ? out : end === 'from' ? inn : [...new Set([...out, ...inn])].sort();
+    const cur = asList(target.relationship)[0] || '';
+    const relOpts = [['', 'toute relation'], ...rels.map((x) => [x, x])];
+    if (cur && !rels.includes(cur)) relOpts.push([cur, `${cur} (hors schéma)`]);
+    return h('div', { class: 'field' },
+      h('div', { class: 'rel-edit' },
+        app.sel(relOpts, cur, (v) => { target.relationship = v ? [v] : []; onChange(); }, { 'aria-label': 'Relation citée', class: 'rel-select' }),
+        app.sel([['to', 'entité ciblée (to)'], ['from', 'entité source (from)'], ['both', 'les deux extrémités']], end, (v) => { target.end = v; onChange(); }, { 'aria-label': 'Extrémité de la relation' }),
+        fixedTarget ? h('span', { class: 'chip' }, 'Pays')
+          : app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Container'].includes(t))], target.targetType || '', (v) => { target.targetType = v || undefined; onChange(); }, { 'aria-label': 'Type de l’entité' })),
+      fixedTarget ? null : h('p', { class: 'muted', style: 'margin:0' }, 'Seules les relations citées dans les résultats (relations que contient le rapport, comme après un import STIX) comptent, pas celles du reste de la plateforme.'),
+      srcIsContainer ? null : h('div', { class: 'note' }, 'Seuls les conteneurs (rapports, groupements…) citent des relations : choisissez un type de conteneur dans la requête.'));
+  }
+  function containedRelEditor(w, opts = {}) {
+    const p = w.params;
+    p.linked = p.linked || { relationship: ['targets'], end: 'to' };
+    return relInContainerFields(p.linked, opts);
+  }
+
   /** « Compter par » : chaque entité liée, ou un attribut de l'entité liée (statut, libellé…). */
   function countByEditor(w, opts) {
     const p = w.params;
@@ -714,7 +743,7 @@
     const attrLabel = (opts.find(([k]) => k === attr) || [, attr])[1];
     const S = app.noun(src);
     const a = attrLabel.toLowerCase();
-    const help = p.attribute === 'contained'
+    const help = p.attribute === 'contained' || p.attribute === 'containedRel'
       ? (attr === 'entity'
         ? `Une valeur par entité contenue : nombre de ${S} qui la contiennent.`
         : `Une valeur par ${a} des entités contenues : nombre de ${S} qui contiennent au moins une entité ayant cette valeur.`)
@@ -744,7 +773,7 @@
     if (kind !== 'links') return head;
     const m = p.measure;
     const via = m.via || 'related';
-    const parts = [app.sel([['related', 'relations'], ['container', 'conteneurs qui les citent'], ['contained', 'entités qu’ils contiennent']], via, (v) => { m.via = v; m.targetType = ''; m.relationship = []; renderEditor(); }, { 'aria-label': 'Type de lien' })];
+    const parts = [app.sel([['related', 'relations'], ['container', 'conteneurs qui les citent'], ['contained', 'entités qu’ils contiennent'], ['containedRel', 'entités au bout des relations qu’ils citent']], via, (v) => { m.via = v; m.targetType = ''; m.relationship = []; renderEditor(); }, { 'aria-label': 'Type de lien' })];
     const label = (t) => app.TYPES.find(([v]) => v === t)?.[1] || t;
     if (via === 'related') {
       const { out, in: inn } = OD.types.possibleRelations(app.relMap().mapping, src, m.targetType || 'Stix-Core-Object');
@@ -756,6 +785,8 @@
         app.sel([['out', `${app.noun(src, 1)} → entité liée`], ['in', `entité liée → ${app.noun(src, 1)}`], ['both', 'peu importe le sens']], m.direction || 'out', (v) => { m.direction = v; renderEditor(); }, { 'aria-label': 'Sens' }),
         app.sel(relOpts, cur, (v) => { m.relationship = v ? [v] : []; renderEditor(); }, { 'aria-label': 'Relation', class: 'rel-select' }),
         app.sel([['', 'tout type'], ...app.TYPES.filter(([t]) => !['Stix-Domain-Object', 'Stix-Core-Object'].includes(t))], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de l’entité liée' }));
+    } else if (via === 'containedRel') {
+      parts.push(relInContainerFields(m));
     } else if (via === 'container') {
       const containers = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task'];
       parts.push(app.sel([['', 'tout conteneur'], ...containers.map((t) => [t, label(t)])], m.targetType || '', (v) => { m.targetType = v; renderEditor(); }, { 'aria-label': 'Type de conteneur' }));
@@ -766,7 +797,9 @@
     const rel = via === 'related' && (m.relationship || [])[0] ? ` par « ${m.relationship[0]} »` : '';
     const help = via === 'related'
       ? `Chaque résultat compte pour le nombre de ${what} distincts qui lui sont liés${rel} (0 s’il n’en a aucun). Ex. : Logiciels (observable) → a → Vulnérabilités = nombre de liens logiciel–vulnérabilité.`
-      : via === 'container' ? `Chaque résultat compte pour le nombre de ${what} qui le citent.` : `Chaque résultat (conteneur) compte pour le nombre de ${what} qu’il contient.`;
+      : via === 'container' ? `Chaque résultat compte pour le nombre de ${what} qui le citent.`
+        : via === 'containedRel' ? `Chaque résultat (conteneur) compte pour le nombre de ${what} distincts au bout des relations qu’il cite.`
+          : `Chaque résultat (conteneur) compte pour le nombre de ${what} qu’il contient.`;
     return h('div', { class: 'field' }, head, h('div', { class: 'rel-edit' }, parts), h('p', { class: 'muted', style: 'margin:0' }, help));
   }
 
@@ -776,7 +809,7 @@
    */
   function valuesEditor(w) {
     const p = w.params;
-    const keyAttr = ['related', 'container', 'contained'].includes(p.attribute) ? (p.linkedAttribute || 'entity') : (p.attribute || 'entity_type');
+    const keyAttr = ['related', 'container', 'contained', 'containedRel'].includes(p.attribute) ? (p.linkedAttribute || 'entity') : (p.attribute || 'entity_type');
     const named = ['label', 'marking', 'status', 'author'].includes(keyAttr) ? keyAttr : null;
     const what = named ? { label: 'libellés', marking: 'marquages', status: 'statuts', author: 'auteurs' }[named] : 'valeurs';
     const vf = p.valueFilter;
@@ -822,9 +855,26 @@
         .sort((a, b) => obsAttr(a[0]) - obsAttr(b[0]) || a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }));
       if (w.type === 'map') {
         const isLoc = (w.dataSelection[0]?.query.type || '') === 'Country';
-        parts.push(fieldWrap('Pays à colorer', app.sel([['related', 'Pays liés aux résultats par une relation'], ['self', 'Les résultats eux-mêmes (requête sur des pays)']], p.attribute === 'self' ? 'self' : 'related', (v) => { p.attribute = v; renderEditor(); })));
-        if (p.attribute !== 'self') parts.push(relatedEditor(w, { fixedTarget: 'Country' }));
-        if (isLoc && p.attribute !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « Les résultats eux-mêmes ».'));
+        const mapAttr = ['self', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : 'related';
+        parts.push(fieldWrap('Pays à colorer', app.sel([
+          ['related', 'Pays liés aux résultats par une relation (dans toute la plateforme)'],
+          ['containedRel', 'Pays au bout des relations citées dans les résultats (rapports…)'],
+          ['contained', 'Pays contenus dans les résultats (rapports…)'],
+          ['self', 'Les résultats eux-mêmes (requête sur des pays)']], mapAttr, (v) => {
+          p.attribute = v;
+          if (v === 'containedRel') { p.linked = { relationship: ['targets'], end: 'to', ...(p.linked || {}), targetType: 'Country' }; }
+          renderEditor();
+        })));
+        if (mapAttr === 'related') parts.push(relatedEditor(w, { fixedTarget: 'Country' }));
+        if (mapAttr === 'containedRel') parts.push(containedRelEditor(w, { fixedTarget: 'Country' }));
+        const help = {
+          related: 'Chaque pays compte les résultats qui lui sont reliés, d’après toutes les relations de la plateforme (pas seulement celles des rapports).',
+          containedRel: 'Chaque pays compte les résultats (rapports…) qui citent une relation vers ce pays, par exemple « mode opératoire → cible → pays » : seules les relations présentes dans les rapports filtrés comptent.',
+          contained: 'Chaque pays compte les résultats (rapports…) qui le contiennent.',
+          self: 'Chaque pays de la requête compte pour 1 (ou pour son nombre de liens, avec « Compter : leurs liens »).',
+        }[mapAttr];
+        parts.push(h('p', { class: 'muted', style: 'margin:0' }, help));
+        if (isLoc && mapAttr !== 'self') parts.push(h('div', { class: 'note' }, 'La requête porte sur des pays : choisissez plutôt « Les résultats eux-mêmes ».'));
         parts.push(h('p', { class: 'muted' }, 'Fond de carte vectoriel embarqué (Natural Earth 1:110m) : aucune tuile ni accès réseau. Les pays sont reconnus par leurs codes ISO (x_opencti_aliases) ou leur nom.'));
       } else {
         const src = (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
@@ -836,10 +886,12 @@
           h('optgroup', { label: 'Entité liée aux résultats' }, [
             ['related', 'Entité liée par une relation…'],
             ['container', 'Conteneur qui les cite (rapport, groupement…)…'],
-            ['contained', `Entité contenue${srcIsContainer ? '' : ' (résultats = conteneurs)'}…`]].map(o)))));
+            ['contained', `Entité contenue${srcIsContainer ? '' : ' (résultats = conteneurs)'}…`],
+            ['containedRel', `Entité au bout d’une relation citée${srcIsContainer ? '' : ' (résultats = conteneurs)'}…`]].map(o)))));
         if (p.attribute === 'related') parts.push(relatedEditor(w));
         if (p.attribute === 'container' || p.attribute === 'contained') parts.push(linkedEditor(w, srcIsContainer));
-        if (['related', 'container', 'contained'].includes(p.attribute)) parts.push(countByEditor(w, opts));
+        if (p.attribute === 'containedRel') parts.push(containedRelEditor(w, { srcIsContainer }));
+        if (['related', 'container', 'contained', 'containedRel'].includes(p.attribute)) parts.push(countByEditor(w, opts));
         parts.push(valuesEditor(w));
       }
       if (w.type === 'tree') parts.push(check('Une couleur par case (distributed)', 'distributed', true));

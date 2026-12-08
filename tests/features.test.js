@@ -337,6 +337,43 @@ async function main() {
     assert.ok(lk.every((g) => /ransom/i.test(g.key)));
   });
 
+  await check('relations citées dans les rapports : carte, répartition, condition', async () => {
+    const none = { time: { mode: 'none' } };
+    const data = OD.mockData.build();
+    const rel = new Map(data.relationships.map((r) => [r.id, r]));
+    const byId = new Map(data.entities.map((e) => [e.id, e]));
+    const sel = (where) => [{ query: { type: 'Report', ...(where ? { where } : {}) } }];
+    const reps = (await engine.run({ type: 'Report', where: { label: ['ransomware'] } })).items;
+    // attendu : pour chaque pays, nombre de rapports filtrés qui citent une relation targets vers lui
+    const expected = new Map();
+    for (const r of reps) {
+      const raw = data.entities.find((e) => e.id === r.id);
+      const countries = new Set(raw.objects.map((id) => rel.get(id)).filter((x) => x && x.relationship_type === 'targets' && byId.get(x.toId)?.entity_type === 'Country').map((x) => byId.get(x.toId).name));
+      countries.forEach((c) => expected.set(c, (expected.get(c) || 0) + 1));
+    }
+    assert.ok(expected.size >= 1, 'jeu de test');
+    const map = await OD.widgets.compute({ type: 'map', dataSelection: sel({ label: ['ransomware'] }), params: { ...none, attribute: 'containedRel', linked: { relationship: ['targets'], end: 'to' } } }, { engine });
+    assert.deepEqual(Object.fromEntries(map.groups.map((g) => [g.key, g.count])), Object.fromEntries(expected));
+    // relations de toute la plateforme : comptes plus grands → la nouvelle option reste dans le filtre
+    const all = await OD.widgets.compute({ type: 'map', dataSelection: [{ query: { type: 'Intrusion-Set', where: { containedIn: { type: 'Report', where: { label: ['ransomware'] } } } } }], params: { ...none, attribute: 'related', related: { relationship: ['targets'], direction: 'out' } } }, { engine });
+    assert.ok(all.groups.reduce((t, g) => t + g.count, 0) >= 1);
+    // pays contenus dans les rapports filtrés
+    const cont = await OD.widgets.compute({ type: 'map', dataSelection: sel({ label: ['ransomware'] }), params: { ...none, attribute: 'contained' } }, { engine });
+    assert.ok(cont.groups.length && cont.groups.every((g) => g.entity.entity_type === 'Country'));
+    // barres : même dimension, n'importe quel type, extrémité source
+    const src = await OD.widgets.compute({ type: 'distribution-list', dataSelection: sel(), params: { ...none, attribute: 'containedRel', linked: { relationship: ['targets'], end: 'from', targetType: 'Intrusion-Set' } } }, { engine });
+    assert.ok(src.groups.length && src.groups.every((g) => g.entity.entity_type === 'Intrusion-Set'));
+    // condition : rapports qui citent une relation targets vers la France
+    const fr = await engine.run({ type: 'Report', where: { citesRelation: { relationship: ['targets'], to: { type: 'Country', where: { field: 'name', op: 'eq', value: 'France' } } } } });
+    const frAll = await OD.widgets.compute({ type: 'map', dataSelection: sel(), params: { ...none, attribute: 'containedRel', linked: { relationship: ['targets'] } } }, { engine });
+    assert.equal(fr.items.length, frAll.groups.find((g) => g.key === 'France').count);
+    const notFr = await engine.run({ type: 'Report', where: { citesRelation: { relationship: ['targets'], to: { type: 'Country', where: { field: 'name', op: 'eq', value: 'France' } } }, negate: true } });
+    assert.equal(notFr.items.length + fr.items.length, (await engine.run({ type: 'Report' })).items.length);
+    // mesure : nombre de pays ciblés cités par rapport
+    const n = await OD.widgets.compute({ type: 'number', dataSelection: sel(), params: { ...none, measure: { kind: 'links', via: 'containedRel', relationship: ['targets'], end: 'to', targetType: 'Country' } } }, { engine });
+    assert.equal(n.count, frAll.groups.reduce((t, g) => t + g.count, 0));
+  });
+
   await check('suggestions triées par ordre alphabétique, recherche des marquages', async () => {
     for (const kind of ['label', 'marking', 'status', 'author']) {
       const r = (await engine.suggest(kind, {})).map((o) => o.label);

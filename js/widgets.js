@@ -84,8 +84,9 @@
   // ---------------------------------------------------------------------------
   // Calcul des données
   // ---------------------------------------------------------------------------
-  // Dimensions liées autres que les relations : conteneurs qui citent le résultat, entités qu'il contient.
-  const LINK_VIAS = ['container', 'contained'];
+  // Dimensions liées autres que les relations : conteneurs qui citent le résultat, entités qu'il contient,
+  // entités au bout des relations qu'il cite (containedRel : « pays ciblés dans les rapports »).
+  const LINK_VIAS = ['container', 'contained', 'containedRel'];
   const isLinked = (attr) => attr === 'related' || LINK_VIAS.includes(attr);
 
   /**
@@ -97,7 +98,7 @@
     if (!countsLinks(p)) return null;
     const m = p.measure;
     return engine.linkCounts(items.map((n) => n.id), {
-      via: m.via || 'related', relationship: asList(m.relationship), direction: m.direction || 'out', targetTypes: m.targetType ? [m.targetType] : [],
+      via: m.via || 'related', relationship: asList(m.relationship), direction: m.direction || 'out', end: m.end || 'to', targetTypes: m.targetType ? [m.targetType] : [],
     });
   }
   const total = (items, wts) => (wts ? items.reduce((n, x) => n + (wts.get(x.id) || 0), 0) : items.length);
@@ -108,6 +109,7 @@
     if (!countsLinks(p) || (m.via || 'related') !== attr) return false;
     const lt = attr === 'related' ? p.related?.targetType : p.linked?.targetType;
     if ((m.targetType || '') !== (lt || '')) return false;
+    if (attr === 'containedRel') return (m.end || 'to') === (p.linked?.end || 'to') && asList(m.relationship).join() === asList(p.linked?.relationship).join();
     if (attr !== 'related') return true;
     return (m.direction || 'out') === (p.related?.direction || 'out') && asList(m.relationship).join() === asList(p.related?.relationship).join();
   }
@@ -168,7 +170,8 @@
   async function distributionRaw(engine, items, p, w, wts = null) {
     let attr = p.attribute || 'entity_type';
     if (wts && w.type !== 'map' && sameLink(p, attr)) wts = 'pairs';
-    if (w.type === 'map' && !['related', 'self'].includes(attr)) attr = 'related';
+    // Carte : pays liés par une relation, contenus dans les résultats, ciblés par une relation qu'ils citent, ou eux-mêmes
+    if (w.type === 'map' && !['related', 'self', 'contained', 'containedRel'].includes(attr)) attr = 'related';
     if (attr === 'self') return items.map((n) => ({ key: n.name || n.representative?.main, id: n.id, entity: n, count: wts ? wts.get(n.id) || 0 : 1 })).filter((x) => x.count > 0);
     if (attr === 'related') {
       const r = p.related || {};
@@ -180,7 +183,11 @@
     }
     if (LINK_VIAS.includes(attr)) {
       const l = p.linked || {};
-      return engine.linkedDistribution(items.map((n) => n.id), { via: attr, targetTypes: asList(l.targetType), attribute: p.linkedAttribute || 'entity', weights: wts });
+      const targetTypes = w.type === 'map' ? ['Country'] : asList(l.targetType).filter(Boolean);
+      return engine.linkedDistribution(items.map((n) => n.id), {
+        via: attr, targetTypes, relationship: asList(l.relationship), end: l.end || 'to',
+        attribute: w.type === 'map' ? 'entity' : p.linkedAttribute || 'entity', weights: wts,
+      });
     }
     return OD.agg.groupBy(items, attr, wts ? (n) => wts.get(n.id) || 0 : null);
   }

@@ -375,6 +375,14 @@
       return neg ? `dont le statut n’est ${v.length > 1 ? neither(v, ctx) : `pas ${joinValues(v, ctx)}`}` : `dont le statut est ${joinValues(v, ctx)}`;
     }
     if (c.relatedTo) return relationClause(c, subject, ctx, trailing);
+    if (c.citesRelation) {
+      const r = c.citesRelation;
+      const rels = asList(r.relationship);
+      const what = rels.length ? `une relation ${rels.map(ctx.q).join(' ou ')}` : 'une relation';
+      const generic = (q) => !q || ['Stix-Core-Object', 'Stix-Domain-Object'].includes(asList(q.type)[0]) && !q.where && !q.search;
+      const end = (q, prep) => (generic(q) ? '' : ` ${prep} ${subQuery(q, ctx, false)}`);
+      return `qui ${c.negate ? 'ne citent aucune' : 'citent'} ${c.negate ? what.replace(/^une /, '') : what}${end(r.from, 'de')}${end(r.to, 'vers des')}`;
+    }
     if (c.containedIn) {
       const cn = nounOf(c.containedIn.type);
       const aucun = cn.g === 'f' ? 'aucune' : 'aucun';

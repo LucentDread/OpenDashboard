@@ -7,6 +7,9 @@
 - `tools/serve.js` : API `/api/published`, authentifiée par le jeton OpenCTI de chaque utilisateur. Seuls l’auteur ou un administrateur OpenCTI peuvent modifier une publication. Stockage dans `data/published-dashboards.json` (`--published`).
 
 ### Nouveautés
+- **Relations citées dans les rapports** : nouvelle dimension « entité au bout d’une relation citée » pour la carte, les répartitions et la mesure « Compter ». Exemple : pays ciblés (`targets`) d’après les seules relations des rapports filtrés, au lieu des relations de toute la plateforme. La carte propose aussi les pays **contenus** dans les résultats.
+- **Condition « Cite une relation… »** (`citesRelation`) : conteneurs qui citent une relation, avec source et cible en sous-requêtes. Exemple : rapports qui citent « mode opératoire → targets → France ».
+- Mock : les conteneurs citent les relations entre les entités qu’ils contiennent (comme un import STIX).
 - **Libellés, marquages, statuts, auteurs : est, commence par, contient, finit par** (`"match"`), dans l’explorateur et la Recherche, sans tenir compte de la casse ni des accents, exclusion et OU/ET comprises. **Critères sur l’objet** (`"props"`) : couleur (libellés, marquages, statuts), type et niveau de marquage, type d’auteur ; le nom peut être omis (ex. « un libellé bleu »). Aperçu des objets correspondants dans l’éditeur.
 - **Répartitions : valeurs affichées.** Seulement / toutes sauf les valeurs dont le nom correspond à un motif, ou dont l’objet (libellé, marquage…) remplit des critères. Masquer « (aucun) », n premières valeurs avec « Autres ». Nouveaux attributs : type de marquage, type d’auteur.
 - Mock : libellés préfixés (`apt:…`, `secteur:…`) et marquages PAP sur une partie des rapports.

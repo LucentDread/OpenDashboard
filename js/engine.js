@@ -613,6 +613,11 @@
         return { filter: this.idFilter('ids', other, c.negate) };
       }
 
+      if (c.citesRelation) {
+        const ids = await this.citedRelations(c.citesRelation, ctx);
+        return { filter: this.idFilter('objects', ids, c.negate) };
+      }
+
       if (c.containedIn) {
         const ids = await this.containerObjects(c.containedIn, types, ctx);
         return { filter: this.idFilter('ids', ids, c.negate) };
@@ -713,6 +718,46 @@
       return [...other];
     }
 
+    /**
+     * Relations à citer (condition citesRelation des conteneurs) : { relationship, from, to }.
+     * from / to : sous-requêtes ; sans condition, seul leur type est envoyé (fromTypes / toTypes).
+     * → identifiants des relations, filtrés ensuite sur « objects » du conteneur.
+     */
+    async citedRelations(r, ctx) {
+      const hasConds = (w) => !!w && (Array.isArray(w.all) || Array.isArray(w.any) ? (w.all || w.any).some(hasConds) : Object.keys(w).length > 0);
+      const plain = (q) => !q.search && !hasConds(q.where);
+      const endOf = async (q) => {
+        if (!q) return { ids: null, types: null };
+        if (plain(q)) { const t = asList(q.type).filter((x) => x && !['Stix-Core-Object', 'Stix-Domain-Object'].includes(x)); return { ids: null, types: t.length ? t : null }; }
+        return { ids: await this.resolveIds(q, ctx), types: null };
+      };
+      const [from, to] = [await endOf(r.from), await endOf(r.to)];
+      const rels = asList(r.relationship);
+      const s = this.step(ctx, 'rel', `Relations citées : ${rels.join('/') || '(tous types)'}`);
+      if ((from.ids && !from.ids.length) || (to.ids && !to.ids.length)) { this.done(ctx, s, 0, 'aucune extrémité'); return []; }
+      // On découpe sur l'extrémité résolue en identifiants la plus courte ; l'autre est vérifiée ici.
+      const byTo = to.ids && (!from.ids || to.ids.length <= from.ids.length);
+      const list = byTo ? to.ids : from.ids || [null];
+      const other = byTo ? (from.ids ? new Set(from.ids) : null) : (to.ids && from.ids ? new Set(to.ids) : null);
+      const out = new Set();
+      for (let i = 0; i < list.length; i += 200) {
+        const part = list[0] === null ? null : list.slice(i, i + 200);
+        const vars = { relationship_type: rels.length ? rels : null, fromTypes: from.types, toTypes: to.types, fromId: null, toId: null, fromOrToId: null };
+        if (part) { if (byTo) vars.toId = part; else vars.fromId = part; }
+        const found = await this.fetchAll(Q_REL_DIST, 'stixCoreRelationships', vars, ctx, 'Relations citées');
+        found.forEach((x) => {
+          if (!x.from || !x.to) return;
+          if (other && !other.has(byTo ? x.from.id : x.to.id)) return;
+          if (from.types && !from.types.some((t) => expandTypes([t]).includes(x.from.entity_type))) return;
+          if (to.types && !to.types.some((t) => expandTypes([t]).includes(x.to.entity_type))) return;
+          out.add(x.id);
+        });
+        if (!part) break;
+      }
+      this.done(ctx, s, out.size, out.size ? null : 'aucune relation');
+      return [...out];
+    }
+
     /** Table des relations : celle de l'instance (schemaRelationsTypesMapping), sinon la copie embarquée. */
     async relationsMapping() {
       if (this._mapping) return this._mapping;
@@ -739,11 +784,14 @@
      * Répartition des résultats (ids) par entité liée :
      *  via 'related'   : relations (relationship, direction, targetTypes) ;
      *  via 'container' : conteneurs qui citent le résultat (targetTypes = types de conteneur) ;
-     *  via 'contained' : entités contenues dans le résultat, qui est un conteneur (targetTypes = types d'objet).
+     *  via 'contained' : entités contenues dans le résultat, qui est un conteneur (targetTypes = types d'objet) ;
+     *  via 'containedRel' : entités au bout des relations citées dans le résultat (un conteneur) :
+     *                       relationship, end = 'to' (cible, défaut) | 'from' (source) | 'both', targetTypes.
+     *                       Ex. pays ciblés (targets → Country) d'après les relations des rapports filtrés.
      * attribute 'entity' : une valeur par entité liée ; sinon une clé de OD.agg.GROUP_BY (statut,
      * libellé…) lue sur l'entité liée. count = nombre de résultats distincts.
      */
-    async linkedDistribution(ids, { via = 'related', relationship = [], direction = 'out', targetTypes = [], attribute = 'entity', raw = false, weights = null } = {}, ctx = this.newCtx()) {
+    async linkedDistribution(ids, { via = 'related', relationship = [], direction = 'out', end = 'to', targetTypes = [], attribute = 'entity', raw = false, weights = null } = {}, ctx = this.newCtx()) {
       const full = attribute && attribute !== 'entity';
       const fields = full ? LINK_FULL : LINK_LIGHT;
       const tt = asList(targetTypes);
@@ -780,6 +828,33 @@
             conn.edges.forEach((e) => add(o.id, e && e.node));
             if ((conn.pageInfo?.globalCount || 0) > conn.edges.length) truncated++;
           });
+        } else if (via === 'containedRel') {
+          // Relations citées dans le conteneur → entité à l'extrémité choisie (sans sortir du conteneur)
+          const rels = new Set(asList(relationship));
+          const relFields = `... on StixCoreRelationship { id relationship_type from { ${fields} } to { ${fields} } }`;
+          const addRel = (cid, r) => {
+            if (!r || !r.relationship_type || (rels.size && !rels.has(r.relationship_type))) return;
+            if (end !== 'from') add(cid, r.to);
+            if (end !== 'to') add(cid, r.from);
+          };
+          let after = null;
+          do {
+            const data = await this.gql(ctx, Q_CONT_OBJECTS(relFields), {
+              filters: idf, first: this.options.containerPage, after, objectTypes: ['stix-core-relationship'], objectsFirst: this.options.objectsPerContainer,
+            }, 'Répartition par relation citée dans le conteneur');
+            for (const edge of data.containers.edges) {
+              const c = edge.node;
+              (c.objects?.edges || []).forEach((e) => addRel(c.id, e && e.node));
+              let objAfter = c.objects?.pageInfo?.hasNextPage ? c.objects.pageInfo.endCursor : null;
+              while (objAfter) {
+                const more = await this.gql(ctx, Q_CONT_OBJECTS_PAGE(relFields), { id: c.id, objectTypes: ['stix-core-relationship'], first: this.options.objectsPerContainer, after: objAfter }, 'Relations du conteneur (suite)');
+                const oc = more.container.objects;
+                oc.edges.forEach((e) => addRel(c.id, e && e.node));
+                objAfter = oc.pageInfo.hasNextPage ? oc.pageInfo.endCursor : null;
+              }
+            }
+            after = data.containers.pageInfo.hasNextPage ? data.containers.pageInfo.endCursor : null;
+          } while (after);
         } else if (via === 'contained') {
           let after = null;
           do {

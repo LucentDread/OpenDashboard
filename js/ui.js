@@ -267,6 +267,13 @@
     if (out.relatedTo) out.relatedTo = cleanQuery(out.relatedTo);
     if (out.containedIn) out.containedIn = cleanQuery(out.containedIn);
     if (out.contains) out.contains = cleanQuery(out.contains);
+    if (out.citesRelation) {
+      const r = { ...out.citesRelation };
+      if (r.from) r.from = cleanQuery(r.from);
+      if (r.to) r.to = cleanQuery(r.to);
+      if (!asList(r.relationship).length) delete r.relationship;
+      out.citesRelation = r;
+    }
     if ('relationship' in out && !asList(out.relationship).length) delete out.relationship;
     if (out.negate === false) delete out.negate;
     if (out.field && !['nil', 'not_nil'].includes(out.op) && !asList(out.value).filter((v) => v !== '').length) return null;
@@ -724,6 +731,7 @@
     ['Lié à…', 'A une relation avec le résultat d’une sous-requête', () => ({ relatedTo: { type: 'Malware', where: { all: [{ field: 'name', op: 'eq', value: '' }] } }, relationship: [] })],
     ['Contenu dans…', 'Figure dans un rapport / conteneur filtré', () => ({ containedIn: { type: 'Report', where: { all: [{ field: 'name', op: 'contains', value: '' }] } } })],
     ['Contient…', 'Conteneur qui contient le résultat d’une sous-requête', () => ({ contains: { type: 'Intrusion-Set', where: { all: [] } } })],
+    ['Cite une relation…', 'Conteneur qui cite une relation (ex. mode opératoire → cible → pays)', () => ({ citesRelation: { relationship: ['targets'], from: { type: 'Intrusion-Set', where: { all: [] } }, to: { type: 'Country', where: { all: [{ field: 'name', op: 'eq', value: '' }] } } } })],
     ['Groupe de conditions', 'Imbriquer des « toutes » / « au moins une »', () => ({ any: [] })],
   ];
 
@@ -933,6 +941,23 @@
       return h('div', { class: 'cond' },
         h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, 'contient'), negateBox(c, 'exclure'), removeBtn(list, i)),
         renderQueryBox(c.contains, { nested: true, verb: 'contenant des', help: 'Ce bloc décrit ce que le conteneur doit contenir (le « X »), pas le résultat.' }));
+    }
+    if (c.citesRelation) {
+      const r = c.citesRelation;
+      r.from = r.from || { type: 'Stix-Domain-Object', where: { all: [] } };
+      r.to = r.to || { type: 'Country', where: { all: [] } };
+      const { out } = OD.types.possibleRelations(relMap.mapping, r.from.type, r.to.type);
+      const cur = asList(r.relationship)[0] || '';
+      const opts = [['', 'toute relation'], ...out.map((x) => [x, x])];
+      if (cur && !out.includes(cur)) opts.push([cur, `${cur} (hors schéma)`]);
+      return h('div', { class: 'cond' },
+        h('div', { class: 'cond-row' },
+          h('span', { class: 'cond-kind' }, 'cite une relation'),
+          sel(opts, cur, (v) => { r.relationship = v ? [v] : []; syncDraft(); }, { 'aria-label': 'Relation citée', class: 'rel-select' }),
+          negateBox(c, 'exclure'), removeBtn(list, i)),
+        h('div', { class: 'rel-src muted' }, 'Le conteneur (rapport…) doit citer la relation elle-même, pas seulement ses deux extrémités. Relations proposées pour les types source et cible choisis.'),
+        renderQueryBox(r.from, { nested: true, verb: 'de', help: 'Source de la relation (ex. le mode opératoire).' }),
+        renderQueryBox(r.to, { nested: true, verb: 'vers', help: 'Cible de la relation (ex. le pays).' }));
     }
     if (c.ids) {
       return h('div', { class: 'cond' }, h('div', { class: 'cond-row' },
