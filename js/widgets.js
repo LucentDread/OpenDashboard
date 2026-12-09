@@ -37,9 +37,22 @@
   const TYPE = Object.fromEntries(TYPES.map((t) => [t.key, t]));
 
   const INTERVALS = { day: 'Jour', week: 'Semaine', month: 'Mois', quarter: 'Trimestre', year: 'Année' };
+  // Attributs du widget « Attribut » ; seuls ceux du type de la requête sont proposés (OD.fields.applies).
   const ATTRIBUTES = Object.fromEntries(['name', 'aliases', 'description', 'entity_type', 'created', 'published', 'created_at', 'confidence',
-    'createdBy', 'objectLabel', 'objectMarking', 'malware_types', 'primary_motivation', 'resource_level', 'report_types', 'x_mitre_id',
-    'first_seen', 'last_seen', 'threat_actor_types', 'status'].map((k) => [k, L(k)]));
+    'createdBy', 'objectLabel', 'objectMarking', 'status', 'first_seen', 'last_seen',
+    'report_types', 'context', 'note_types', 'likelihood', 'severity', 'priority', 'response_types',
+    'primary_motivation', 'secondary_motivations', 'resource_level', 'threat_actor_types', 'sophistication', 'roles',
+    'gender', 'marital_status', 'eye_color', 'hair_color',
+    'malware_types', 'is_family', 'architecture_execution_envs', 'implementation_languages', 'capabilities', 'tool_types', 'tool_version',
+    'killChainPhases', 'x_mitre_id', 'x_mitre_platforms',
+    'x_opencti_cvss_base_score', 'x_opencti_cvss_base_severity', 'x_opencti_cvss_v4_base_severity', 'x_opencti_cisa_kev', 'x_opencti_cwe',
+    'pattern_type', 'indicator_types', 'x_opencti_main_observable_type', 'x_opencti_detection',
+    'infrastructure_types', 'incident_type', 'source', 'channel_types', 'narrative_types', 'event_types',
+    'x_opencti_organization_type', 'x_opencti_reliability',
+    'observable_value', 'x_opencti_score', 'vendor', 'version', 'x_opencti_product', 'cpe', 'languages', 'mime_type', 'rir', 'account_type',
+    'issuer', 'is_self_signed', 'signature_algorithm'].map((k) => [k, L(k)]));
+  /** Attributs proposés pour ces types (ceux déjà choisis restent, même hors du type). */
+  const attributesFor = (types, keep = []) => Object.entries(ATTRIBUTES).filter(([k]) => keep.includes(k) || OD.fields.applies(k, types));
 
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const CONTAINERS = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
@@ -358,12 +371,13 @@
   }
 
   function attrValue(n, key, app) {
-    const v = n[key];
     if (key === 'createdBy') return n.createdBy?.name || '—';
     if (key === 'objectLabel') return (n.objectLabel || []).map((l) => l.value).join(', ') || '—';
     if (key === 'objectMarking') return (n.objectMarking || []).map((m) => m.definition).join(', ') || '—';
     if (key === 'status') return n.status?.template?.name || '—';
+    const v = OD.fields.value(n, key);
     if (v === null || v === undefined || (Array.isArray(v) && !v.length) || v === '') return '—';
+    if (typeof v === 'boolean') return v ? 'Oui' : 'Non';
     if (/^(created|published|created_at|first_seen|last_seen|modified|updated_at)$/.test(key)) return app.fmtDate(v);
     return Array.isArray(v) ? v.join(', ') : String(v);
   }
@@ -450,5 +464,5 @@
     }
   }
 
-  OD.widgets = { TYPES, TYPE, INTERVALS, ATTRIBUTES, DISPLAY_PARAMS, SHAPE_PARAMS, blank, migrate, compute, reshape, cacheKeys, render, markdown, applyPeriod, defaultDateField, timeField };
+  OD.widgets = { TYPES, TYPE, INTERVALS, ATTRIBUTES, attributesFor, DISPLAY_PARAMS, SHAPE_PARAMS, blank, migrate, compute, reshape, cacheKeys, render, markdown, applyPeriod, defaultDateField, timeField };
 })(typeof window !== 'undefined' ? window : globalThis);

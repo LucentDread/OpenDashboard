@@ -23,6 +23,10 @@
     'Tool': 'Tool', 'Attack-Pattern': 'AttackPattern', 'Vulnerability': 'Vulnerability',
     'Country': 'Country', 'Sector': 'Sector', 'Organization': 'Organization',
     'Software': 'Software', 'IPv4-Addr': 'IPv4Addr', 'Domain-Name': 'DomainName',
+    'Note': 'Note', 'Case-Incident': 'CaseIncident', 'Threat-Actor-Individual': 'ThreatActorIndividual', 'Indicator': 'Indicator',
+    'Infrastructure': 'Infrastructure', 'Incident': 'Incident', 'Channel': 'Channel', 'Narrative': 'Narrative', 'Event': 'Event',
+    'Individual': 'Individual', 'StixFile': 'StixFile', 'Autonomous-System': 'AutonomousSystem', 'User-Account': 'UserAccount',
+    'X509-Certificate': 'X509Certificate',
   };
 
   const COMMON = `
@@ -90,20 +94,35 @@
     interface Location { ${SDO} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
     interface ThreatActor { ${SDO} name: String! description: String aliases: [String] }
 
-    type Report implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String content: String content_mapping: String report_types: [String] published: DateTime! ${OBJECTS_FIELD} }
+    type KillChainPhase { id: ID! standard_id: String! entity_type: String! kill_chain_name: String! phase_name: String! x_opencti_order: Int }
+    type Report implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String content: String content_mapping: String report_types: [String] x_opencti_reliability: String published: DateTime! ${OBJECTS_FIELD} }
+    type Note implements StixCoreObject & StixDomainObject & Container { ${SDO} attribute_abstract: String content: String! authors: [String] note_types: [String] likelihood: Int ${OBJECTS_FIELD} }
+    type CaseIncident implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String content: String severity: String priority: String response_types: [String!] ${OBJECTS_FIELD} }
     type Grouping implements StixCoreObject & StixDomainObject & Container { ${SDO} name: String! description: String content: String content_mapping: String context: String! ${OBJECTS_FIELD} }
-    type IntrusionSet implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime goals: [String] resource_level: String primary_motivation: String }
-    type ThreatActorGroup implements StixCoreObject & StixDomainObject & ThreatActor { ${SDO} name: String! description: String aliases: [String] threat_actor_types: [String] }
+    type IntrusionSet implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime goals: [String] resource_level: String primary_motivation: String secondary_motivations: [String] }
+    type ThreatActorGroup implements StixCoreObject & StixDomainObject & ThreatActor { ${SDO} name: String! description: String aliases: [String] threat_actor_types: [String] first_seen: DateTime last_seen: DateTime roles: [String] goals: [String] sophistication: String resource_level: String primary_motivation: String secondary_motivations: [String] }
+    type ThreatActorIndividual implements StixCoreObject & StixDomainObject & ThreatActor { ${SDO} name: String! description: String aliases: [String] threat_actor_types: [String] first_seen: DateTime last_seen: DateTime roles: [String] goals: [String] sophistication: String resource_level: String primary_motivation: String secondary_motivations: [String] gender: String marital_status: String eye_color: String hair_color: String }
     type Campaign implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime objective: String }
-    type Malware implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] malware_types: [String] is_family: Boolean }
-    type Tool implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] tool_types: [String] }
-    type AttackPattern implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] x_mitre_id: String }
-    type Vulnerability implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String x_opencti_cvss_base_score: Float }
+    type Malware implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] malware_types: [String] is_family: Boolean architecture_execution_envs: [String] implementation_languages: [String] capabilities: [String] killChainPhases: [KillChainPhase!] }
+    type Tool implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] tool_types: [String] tool_version: String killChainPhases: [KillChainPhase!] }
+    type AttackPattern implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] x_mitre_id: String x_mitre_platforms: [String!] killChainPhases: [KillChainPhase!] }
+    type Vulnerability implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String x_opencti_aliases: [String] x_opencti_cvss_base_score: Float x_opencti_cvss_base_severity: String x_opencti_cvss_v4_base_severity: String x_opencti_cisa_kev: Boolean x_opencti_cwe: [String] }
+    type Indicator implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String pattern_type: String pattern: String indicator_types: [String] valid_from: DateTime valid_until: DateTime x_opencti_score: Int x_opencti_detection: Boolean x_opencti_main_observable_type: String x_mitre_platforms: [String] killChainPhases: [KillChainPhase!] }
+    type Infrastructure implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] infrastructure_types: [String] first_seen: DateTime last_seen: DateTime killChainPhases: [KillChainPhase!] }
+    type Incident implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String aliases: [String] first_seen: DateTime last_seen: DateTime objective: String incident_type: String severity: String source: String }
+    type Channel implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String channel_types: [String] aliases: [String] }
+    type Narrative implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String narrative_types: [String] aliases: [String] }
+    type Event implements StixCoreObject & StixDomainObject { ${SDO} name: String! description: String event_types: [String] start_time: DateTime stop_time: DateTime aliases: [String] }
     type Country implements StixCoreObject & StixDomainObject & Location { ${SDO} name: String! description: String latitude: Float longitude: Float x_opencti_aliases: [String] }
-    type Sector implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String }
-    type Organization implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String }
+    type Sector implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String x_opencti_aliases: [String] x_opencti_reliability: String }
+    type Organization implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String x_opencti_aliases: [String] x_opencti_reliability: String x_opencti_organization_type: String }
+    type Individual implements StixCoreObject & StixDomainObject & Identity { ${SDO} name: String! description: String x_opencti_aliases: [String] x_opencti_reliability: String }
     interface StixCyberObservable { ${SCO} }
-    type Software implements StixCoreObject & StixCyberObservable { ${SCO} name: String cpe: String swid: String vendor: String version: String }
+    type Software implements StixCoreObject & StixCyberObservable { ${SCO} name: String cpe: String swid: String languages: [String] vendor: String version: String x_opencti_product: String }
+    type StixFile implements StixCoreObject & StixCyberObservable { ${SCO} name: String size: Int mime_type: String }
+    type AutonomousSystem implements StixCoreObject & StixCyberObservable { ${SCO} number: Int! name: String rir: String }
+    type UserAccount implements StixCoreObject & StixCyberObservable { ${SCO} user_id: String account_login: String account_type: String display_name: String }
+    type X509Certificate implements StixCoreObject & StixCyberObservable { ${SCO} is_self_signed: Boolean version: String serial_number: String signature_algorithm: String issuer: String subject: String }
     type IPv4Addr implements StixCoreObject & StixCyberObservable { ${SCO} value: String }
     type DomainName implements StixCoreObject & StixCyberObservable { ${SCO} value: String! }
 
@@ -116,8 +135,8 @@
       createdBy: Identity objectMarking: [MarkingDefinition!] objectLabel: [Label!]
     }
 
-    union StixObjectOrStixRelationship = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | Software | IPv4Addr | DomainName | StixCoreRelationship
-    union StixObjectOrStixRelationshipOrCreator = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | Software | IPv4Addr | DomainName | StixCoreRelationship
+    union StixObjectOrStixRelationship = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | Software | IPv4Addr | DomainName | Note | CaseIncident | ThreatActorIndividual | Indicator | Infrastructure | Incident | Channel | Narrative | Event | Individual | StixFile | AutonomousSystem | UserAccount | X509Certificate | StixCoreRelationship
+    union StixObjectOrStixRelationshipOrCreator = MarkingDefinition | Label | Report | Grouping | IntrusionSet | ThreatActorGroup | Campaign | Malware | Tool | AttackPattern | Vulnerability | Country | Sector | Organization | Software | IPv4Addr | DomainName | Note | CaseIncident | ThreatActorIndividual | Indicator | Infrastructure | Incident | Channel | Narrative | Event | Individual | StixFile | AutonomousSystem | UserAccount | X509Certificate | StixCoreRelationship
 
     type StixCoreObjectEdge { cursor: String! node: StixCoreObject! }
     type StixCoreObjectConnection { pageInfo: PageInfo! edges: [StixCoreObjectEdge!]! }

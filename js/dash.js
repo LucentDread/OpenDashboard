@@ -963,12 +963,23 @@
   const fieldDiv = (label, ...kids) => h('div', { class: 'field' }, h('span', {}, label), ...kids);
   const muted = (txt) => (txt ? h('p', { class: 'muted', style: 'margin:0' }, txt) : null);
 
-  /** Attributs de répartition : ordre alphabétique, ceux propres aux observables à la fin. */
-  function attrOptions() {
-    const obsAttr = (k) => ['vendor', 'score'].includes(k);
-    return Object.entries(OD.agg.GROUP_BY).map(([k, v]) => [k, v.label])
-      .sort((a, b) => obsAttr(a[0]) - obsAttr(b[0]) || a[1].localeCompare(b[1], 'fr', { sensitivity: 'base' }));
+  /**
+   * Attributs de répartition qui ont un sens pour ces types : ceux de tous les types d'abord, puis ceux
+   * propres à certains (« Éditeur (logiciels) »), chacun par ordre alphabétique.
+   * cur : valeur actuelle, gardée (signalée) si elle ne s'applique pas à ces types.
+   */
+  function attrOptions(types, cur) {
+    const cmp = (a, b) => a.label.localeCompare(b.label, 'fr', { sensitivity: 'base' });
+    const list = OD.agg.groupByFor(types);
+    const who = (ts) => (ts.length > 3 ? `${ts.slice(0, 3).map((t) => app.noun(t)).join(', ')}…` : ts.map((t) => app.noun(t)).join(', '));
+    const out = [...list.filter((a) => a.common).sort(cmp), ...list.filter((a) => !a.common).sort(cmp)]
+      .map((a) => [a.key, a.common ? a.label : `${a.label} (${who(a.types)})`]);
+    const g = OD.agg.GROUP_BY[cur];
+    if (g && !out.some(([k]) => k === cur)) out.push([cur, `${g.label} (sans objet pour ${app.noun(asList(types)[0] || 'Stix-Core-Object')})`]);
+    return out;
   }
+  /** Types des résultats du widget (toutes les séries). */
+  const srcTypes = (w) => [...new Set(w.dataSelection.flatMap((d) => asList(d.query && d.query.type)))];
 
   /** « Une valeur par » : un attribut des résultats, ou une entité liée (puis le lien et ce qui forme la valeur). */
   function dimEditor(w) {
@@ -980,7 +991,7 @@
     const o = ([v, l]) => h('option', { value: v, selected: v === cur ? 'selected' : null }, l);
     const onlyCont = isCont ? '' : ' (résultats = rapports…)';
     const parts = [h('select', { 'aria-label': 'Une valeur par', onchange: (e) => { p.attribute = e.target.value; renderEditor(); } },
-      h('optgroup', { label: `Un attribut des ${S}` }, attrOptions().map(o)),
+      h('optgroup', { label: `Un attribut des ${S}` }, attrOptions(srcTypes(w), cur).map(o)),
       h('optgroup', { label: `Une entité liée aux ${S}` }, [
         ['related', 'entité liée par une relation (pays ciblé, malware utilisé…)'],
         ['container', 'rapport / conteneur qui les cite'],
@@ -1001,7 +1012,9 @@
     const lt = p.attribute === 'related' ? p.related?.targetType : p.linked?.targetType;
     const one = lt ? app.noun(lt, 1) : p.attribute === 'container' ? 'conteneur' : 'entité liée';
     const attr = p.linkedAttribute || 'entity';
-    return fieldWrap(`Valeur retenue pour chaque ${one}`, app.sel([['entity', `son nom (une valeur par ${one})`], ...attrOptions().map(([k, l]) => [k, `son attribut « ${l} »`])], attr, (v) => { p.linkedAttribute = v === 'entity' ? undefined : v; renderEditor(); }, { 'aria-label': 'Valeur de l’entité liée' }),
+    // Attributs du type de l'entité liée (« Éditeur » pour un logiciel) ; sans type : ceux de tous les types possibles.
+    const types = lt ? [lt] : p.attribute === 'container' ? ['Container'] : [];
+    return fieldWrap(`Valeur retenue pour chaque ${one}`, app.sel([['entity', `son nom (une valeur par ${one})`], ...attrOptions(types, p.linkedAttribute).map(([k, l]) => [k, `son attribut « ${l} »`])], attr, (v) => { p.linkedAttribute = v === 'entity' ? undefined : v; renderEditor(); }, { 'aria-label': 'Valeur de l’entité liée' }),
       attr === 'entity' ? null : 'Un résultat lié à plusieurs valeurs compte dans chacune.');
   }
 
@@ -1235,7 +1248,7 @@
     if (w.type === 'list') parts.push(columnsEditor(w));
     if (w.type === 'attribute') {
       parts.push(fieldDiv('Attributs affichés (première entité de la requête)',
-        h('div', { class: 'checks' }, Object.entries(WG().ATTRIBUTES).map(([k, l]) => h('label', { class: 'check' },
+        h('div', { class: 'checks' }, WG().attributesFor(srcTypes(w), p.attributes || []).map(([k, l]) => h('label', { class: 'check' },
           h('input', { type: 'checkbox', checked: (p.attributes || []).includes(k), onchange: (e) => { p.attributes = e.target.checked ? [...(p.attributes || []), k] : (p.attributes || []).filter((x) => x !== k); } }), l)))));
     }
     const checks = [];
@@ -1261,7 +1274,9 @@
       h('span', {}, L(k)),
       h('button', { type: 'button', class: 'mv', 'aria-label': `Déplacer ${L(k)} à droite`, disabled: i === cols.length - 1 ? 'disabled' : null, onclick: () => move(i, 1) }, '›'),
       cols.length > 1 ? h('button', { type: 'button', class: 'x', 'aria-label': `Retirer ${L(k)}`, onclick: () => set(cols.filter((x) => x !== k)) }, '✕') : null)));
-    const rest = OD.table.COLUMN_KEYS.filter((k) => !cols.includes(k));
+    // Colonnes du type de la requête seulement (l'éditeur d'un logiciel ne s'applique pas aux rapports).
+    const types = srcTypes(w);
+    const rest = OD.table.COLUMN_KEYS.filter((k) => !cols.includes(k) && OD.fields.applies(k, types));
     const add = rest.length ? app.sel([['', 'Ajouter une colonne…'], ...rest.map((k) => [k, L(k)])], '', (v) => { if (v) set([...cols, v]); }, { 'aria-label': 'Ajouter une colonne' }) : null;
     return h('div', { class: 'field' },
       h('span', {}, `Colonnes${p.columns && p.columns.length ? '' : ' (par défaut)'}`),

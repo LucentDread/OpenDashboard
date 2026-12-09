@@ -10,6 +10,12 @@
 - Sans serveur ou sans jeton : tableaux en mémoire seulement, « ⚠ non enregistré » ; l’export / import JSON reste disponible.
 - Sans `--target` (mock seul), un utilisateur unique « Utilisateur local ».
 
+### Attributs selon le type d’entité
+- **« Valeur retenue pour chaque … »** (répartition par entité liée) ne propose plus que les attributs du type de l’entité liée : pour un logiciel, son éditeur, sa version, le nom du produit, ses langues. Sans type précis, les attributs propres à certains types restent proposés, suivis des types concernés (« Éditeur (logiciels) »).
+- Même règle pour **« Une valeur par »** (attributs des résultats), les **attributs du widget Attribut** et les **colonnes du widget Liste**. Un réglage déjà choisi qui ne s’applique plus au type reste affiché, signalé « sans objet ».
+- Nouveaux attributs, pour tous les types pris en charge : phases de kill chain, systèmes d’exploitation, gravité CVSS3 / CVSS4, CISA KEV, CWE, type de motif et types d’indicateur, types d’infrastructure, de canal, de narratif, d’événement, de note, sévérité et priorité, sophistication et rôles des acteurs, capacités et langages des malwares, version de l’outil, type d’organisation, fiabilité, type MIME, RIR, type de compte, émetteur des certificats… Libellés de l’interface française d’OpenCTI 6.7.7.
+- Les requêtes ont été validées contre le schéma GraphQL d’OpenCTI 6.7.7 ; le schéma du mock reprend ces types et ces champs.
+
 ### Confort
 - Widgets : une modification qui ne change pas les requêtes ne réinterroge plus OpenCTI, pour tous les types et tous les réglages. Les requêtes GraphQL des widgets sont gardées en mémoire (même texte et mêmes variables → même réponse) jusqu’au prochain rafraîchissement (↻, « Rafraîchir le tableau », changement de mode ou d’URL) ; les périodes relatives gardent les bornes du dernier chargement. Les couleurs, la légende, les colonnes… ne font que redessiner ; les « valeurs affichées » remettent en forme les comptes déjà lus. Les widgets qui partagent une requête ne l’envoient qu’une fois. Sous le widget, « données en mémoire » remplace le nombre de requêtes quand rien n’a été envoyé.
 - `tools/serve.js` : les fichiers de l’application sont revalidés à chaque chargement (`ETag`, `Cache-Control: no-cache`) ; le navigateur ne garde plus d’anciens scripts après une mise à jour.
