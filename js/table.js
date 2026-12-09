@@ -52,16 +52,27 @@
     aliases: { sort: (n) => asList(n.aliases || n.x_opencti_aliases).join(', '), cell: (n) => asList(n.aliases || n.x_opencti_aliases).join(', ') || '—' },
     x_mitre_id: { sort: (n) => n.x_mitre_id || '', cell: (n) => n.x_mitre_id || '—' },
   };
-  ['report_types', 'malware_types', 'tool_types', 'threat_actor_types'].forEach((k) => {
-    COLUMNS[k] = { sort: (n) => asList(n[k]).join(','), cell: (n) => asList(n[k]).join(', ') || '—' };
+  // Attributs propres à certains types (voir OD.fields) : texte, liste, booléen ou nombre.
+  const val = (n, k) => (OD.fields ? OD.fields.value(n, k) : n[k]);
+  const txt = (v) => (typeof v === 'boolean' ? (v ? 'Oui' : 'Non') : asList(v).join(', '));
+  const TYPED_COLUMNS = ['observable_value', 'report_types', 'context', 'note_types', 'severity', 'priority', 'response_types',
+    'primary_motivation', 'secondary_motivations', 'resource_level', 'threat_actor_types', 'sophistication', 'roles',
+    'malware_types', 'is_family', 'architecture_execution_envs', 'implementation_languages', 'capabilities', 'tool_types', 'tool_version',
+    'killChainPhases', 'x_mitre_platforms', 'x_opencti_cvss_base_severity', 'x_opencti_cvss_v4_base_severity', 'x_opencti_cisa_kev', 'x_opencti_cwe',
+    'pattern_type', 'indicator_types', 'x_opencti_main_observable_type', 'x_opencti_detection',
+    'infrastructure_types', 'incident_type', 'source', 'channel_types', 'narrative_types', 'event_types',
+    'x_opencti_organization_type', 'x_opencti_reliability',
+    'vendor', 'version', 'x_opencti_product', 'cpe', 'languages', 'mime_type', 'rir', 'account_type', 'issuer', 'is_self_signed', 'signature_algorithm'];
+  TYPED_COLUMNS.forEach((k) => { COLUMNS[k] = { sort: (n) => txt(val(n, k)).toLowerCase(), cell: (n) => txt(val(n, k)) || '—' }; });
+  ['likelihood', 'x_opencti_score', 'x_opencti_cvss_base_score'].forEach((k) => {
+    COLUMNS[k] = { cls: 'num', sort: (n) => (n[k] ?? -1), cell: (n) => (n[k] ?? '—') };
   });
-  ['primary_motivation', 'resource_level'].forEach((k) => { COLUMNS[k] = { sort: (n) => n[k] || '', cell: (n) => n[k] || '—' }; });
   OD.LABELS.DATE_FIELDS.forEach((k) => {
     COLUMNS[k] = { cls: 'date', sort: (n) => n[k] || '', cell: (n, app) => app.fmtDate(n[k]) };
   });
   const COLUMN_KEYS = ['name', 'entity_type', 'createdBy', 'objectLabel', 'objectMarking', 'status', 'confidence',
     'created', 'published', 'created_at', 'updated_at', 'modified', 'first_seen', 'last_seen',
-    'description', 'aliases', 'x_mitre_id', 'report_types', 'malware_types', 'tool_types', 'threat_actor_types', 'primary_motivation', 'resource_level'];
+    'description', 'aliases', 'x_mitre_id', ...TYPED_COLUMNS, 'likelihood', 'x_opencti_score', 'x_opencti_cvss_base_score'];
 
   /** Colonnes par défaut : celles du tableau historique, plus le statut s'il y en a. */
   function defaultColumns(items, { dateField = 'created', compact = false } = {}) {

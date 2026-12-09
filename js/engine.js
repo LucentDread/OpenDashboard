@@ -155,20 +155,34 @@
     ... on StixDomainObject { created modified confidence status { id template { id name color } } }
     ... on StixCoreObject {
       ... on StixCyberObservable { observable_value x_opencti_score x_opencti_description }
-      ... on Software { software_name: name version vendor cpe }
+      ... on Software { software_name: name version vendor cpe x_opencti_product languages }
+      ... on StixFile { mime_type }
+      ... on AutonomousSystem { rir }
+      ... on UserAccount { account_type }
+      ... on X509Certificate { issuer is_self_signed signature_algorithm }
     }
-    ... on Report { name description published report_types }
+    ... on Report { name description published report_types x_opencti_reliability }
     ... on Grouping { name description context }
-    ... on IntrusionSet { name description aliases first_seen last_seen primary_motivation resource_level }
-    ... on ThreatActorGroup { name description aliases threat_actor_types }
+    ... on Note { note_types likelihood }
+    ... on CaseIncident { name description severity priority response_types }
+    ... on IntrusionSet { name description aliases first_seen last_seen primary_motivation secondary_motivations resource_level }
+    ... on ThreatActorGroup { name description aliases first_seen last_seen threat_actor_types primary_motivation secondary_motivations resource_level sophistication roles }
+    ... on ThreatActorIndividual { name description aliases first_seen last_seen threat_actor_types primary_motivation secondary_motivations resource_level sophistication roles gender marital_status eye_color hair_color }
     ... on Campaign { name description aliases first_seen last_seen }
-    ... on Malware { name description aliases malware_types is_family }
-    ... on Tool { name description aliases tool_types }
-    ... on AttackPattern { name description x_mitre_id }
-    ... on Vulnerability { name description x_opencti_cvss_base_score }
+    ... on Malware { name description aliases malware_types is_family architecture_execution_envs implementation_languages capabilities killChainPhases { id phase_name } }
+    ... on Tool { name description aliases tool_types tool_version killChainPhases { id phase_name } }
+    ... on AttackPattern { name description x_mitre_id x_mitre_platforms killChainPhases { id phase_name } }
+    ... on Vulnerability { name description x_opencti_cvss_base_score x_opencti_cvss_base_severity x_opencti_cvss_v4_base_severity x_opencti_cisa_kev x_opencti_cwe }
+    ... on Indicator { name description pattern_type indicator_types x_opencti_main_observable_type x_opencti_detection x_opencti_score indicator_platforms: x_mitre_platforms killChainPhases { id phase_name } }
+    ... on Infrastructure { name description aliases infrastructure_types first_seen last_seen killChainPhases { id phase_name } }
+    ... on Incident { name description aliases first_seen last_seen incident_type severity source }
+    ... on Channel { name description aliases channel_types }
+    ... on Narrative { name description aliases narrative_types }
+    ... on Event { name description aliases event_types }
     ... on Country { name description x_opencti_aliases latitude longitude }
-    ... on Sector { name description }
-    ... on Organization { name description }
+    ... on Sector { name description x_opencti_reliability }
+    ... on Organization { name description x_opencti_organization_type x_opencti_reliability }
+    ... on Individual { name description x_opencti_reliability }
   `;
 
   const Q_OBJECTS = (fields) => `
@@ -1042,24 +1056,142 @@
   // ---------------------------------------------------------------------------
   // Agrégations pour les widgets
   // ---------------------------------------------------------------------------
+  // Champs lus sur les entités (DISPLAY_FIELDS) → types concrets qui les portent (absent = tous).
+  // Sert à ne proposer, dans les widgets, que les attributs du type choisi.
+  const ACTOR_TYPES = ['Intrusion-Set', 'Threat-Actor-Group', 'Threat-Actor-Individual'];
+  const SEEN_TYPES = [...ACTOR_TYPES, 'Campaign', 'Infrastructure', 'Incident'];
+  const ALIAS_TYPES = [...SEEN_TYPES, 'Malware', 'Tool', 'Channel', 'Narrative', 'Event'];
+  const FIELD_TYPES = {
+    created: SDOS, modified: SDOS, status: SDOS, confidence: SDOS,
+    published: ['Report'], report_types: ['Report'], context: ['Grouping'], note_types: ['Note'], likelihood: ['Note'],
+    priority: ['Case-Incident'], response_types: ['Case-Incident'],
+    aliases: [...ALIAS_TYPES, 'Country'], first_seen: SEEN_TYPES, last_seen: SEEN_TYPES,
+    primary_motivation: ACTOR_TYPES, secondary_motivations: ACTOR_TYPES, resource_level: ACTOR_TYPES,
+    threat_actor_types: THREAT_ACTORS, sophistication: THREAT_ACTORS, roles: THREAT_ACTORS,
+    gender: ['Threat-Actor-Individual'], marital_status: ['Threat-Actor-Individual'], eye_color: ['Threat-Actor-Individual'], hair_color: ['Threat-Actor-Individual'],
+    malware_types: ['Malware'], is_family: ['Malware'], architecture_execution_envs: ['Malware'], implementation_languages: ['Malware'], capabilities: ['Malware'],
+    tool_types: ['Tool'], tool_version: ['Tool'],
+    killChainPhases: ['Attack-Pattern', 'Malware', 'Tool', 'Indicator', 'Infrastructure'],
+    x_mitre_id: ['Attack-Pattern'], x_mitre_platforms: ['Attack-Pattern', 'Indicator'],
+    x_opencti_cvss_base_score: ['Vulnerability'], x_opencti_cvss_base_severity: ['Vulnerability'], x_opencti_cvss_v4_base_severity: ['Vulnerability'],
+    x_opencti_cisa_kev: ['Vulnerability'], x_opencti_cwe: ['Vulnerability'],
+    pattern_type: ['Indicator'], indicator_types: ['Indicator'], x_opencti_main_observable_type: ['Indicator'], x_opencti_detection: ['Indicator'],
+    infrastructure_types: ['Infrastructure'], incident_type: ['Incident'], severity: ['Incident', 'Case-Incident'], source: ['Incident'],
+    channel_types: ['Channel'], narrative_types: ['Narrative'], event_types: ['Event'],
+    x_opencti_organization_type: ['Organization'], x_opencti_reliability: ['Organization', 'Individual', 'Sector', 'Report'],
+    observable_value: SCOS, x_opencti_score: [...SCOS, 'Indicator'],
+    vendor: ['Software'], version: ['Software'], cpe: ['Software'], x_opencti_product: ['Software'], languages: ['Software'],
+    mime_type: ['StixFile'], rir: ['Autonomous-System'], account_type: ['User-Account'],
+    issuer: ['X509-Certificate'], is_self_signed: ['X509-Certificate'], signature_algorithm: ['X509-Certificate'],
+  };
+  /** Le champ existe-t-il sur au moins un de ces types (abstraits ou concrets ; vide = oui) ? */
+  function fieldApplies(key, types) {
+    const want = expandTypes(asList(types).filter(Boolean));
+    const has = FIELD_TYPES[key];
+    return !has || !want.length || want.some((t) => has.includes(t));
+  }
+  /** Valeur d'un champ, quel que soit son alias dans DISPLAY_FIELDS. */
+  function fieldValue(n, key) {
+    if (key === 'x_mitre_platforms') return n.x_mitre_platforms ?? n.indicator_platforms;
+    if (key === 'aliases') return n.aliases ?? n.x_opencti_aliases;
+    if (key === 'killChainPhases') return n.killChainPhases ? [...new Set(n.killChainPhases.map((k) => k.phase_name))] : undefined;
+    return n[key];
+  }
+
+  // Répartition des résultats (« Une valeur par ») ou des entités liées (« Valeur retenue pour chaque… »).
+  // types : types concrets qui portent l'attribut (absent = tous) ; voir groupByFor.
+  const none = (s = '(aucun)') => (v) => (v == null || v === '' || (Array.isArray(v) && !v.length) ? [s] : asList(v).map(String));
+  const yesNo = (v) => [v == null ? '(n/a)' : v ? 'Oui' : 'Non'];
+  const bucket = (v, size = 20) => [v == null ? '(n/a)' : `${Math.floor(v / size) * size}–${Math.floor(v / size) * size + size - 1}`];
+  const year = (v) => [(v || '').slice(0, 4) || '(n/a)'];
+  const ACTORS = ACTOR_TYPES;
+  const field = (k, types, get = none(), label = L(k)) => ({ label, types, get: (n) => get(n[k]) });
   const GROUP_BY = {
+    // Communs à toutes les entités et observables
     entity_type: { label: L('entity_type'), get: (n) => [n.entity_type] },
     author: { label: L('createdBy'), get: (n) => [n.createdBy?.name || '(aucun)'] },
+    author_type: { label: 'Type d’auteur', get: (n) => [n.createdBy?.entity_type || '(aucun)'] },
     label: { label: L('objectLabel'), get: (n) => (n.objectLabel?.length ? n.objectLabel.map((l) => l.value) : ['(aucun)']) },
     marking: { label: L('objectMarking'), get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
-    status: { label: L('status'), get: (n) => [n.status?.template?.name || '(aucun)'] },
     marking_type: { label: 'Type de marquage', get: (n) => (n.objectMarking?.length ? [...new Set(n.objectMarking.map((m) => m.definition_type || '(n/a)'))] : ['(aucun)']) },
-    author_type: { label: 'Type d’auteur', get: (n) => [n.createdBy?.entity_type || '(aucun)'] },
-    report_types: { label: L('report_types'), get: (n) => (n.report_types?.length ? n.report_types : ['(aucun)']) },
-    motivation: { label: L('primary_motivation'), get: (n) => [n.primary_motivation || '(aucune)'] },
-    resource_level: { label: L('resource_level'), get: (n) => [n.resource_level || '(n/a)'] },
-    malware_types: { label: L('malware_types'), get: (n) => (n.malware_types?.length ? n.malware_types : ['(aucun)']) },
-    threat_actor_types: { label: L('threat_actor_types'), get: (n) => (n.threat_actor_types?.length ? n.threat_actor_types : ['(aucun)']) },
-    created_year: { label: `${L('created')} (année)`, get: (n) => [(n.created || '').slice(0, 4) || '(n/a)'] },
-    vendor: { label: `${L('vendor')} (logiciels)`, get: (n) => [n.vendor || '(aucun)'] },
-    score: { label: `${L('x_opencti_score')} (observables)`, get: (n) => [n.x_opencti_score == null ? '(n/a)' : `${Math.floor(n.x_opencti_score / 20) * 20}–${Math.floor(n.x_opencti_score / 20) * 20 + 19}`] },
-    confidence: { label: L('confidence'), get: (n) => [n.confidence == null ? '(n/a)' : `${Math.floor(n.confidence / 20) * 20}–${Math.floor(n.confidence / 20) * 20 + 19}`] },
+    // Entités (SDO) : pas de statut, de confiance ni de date de création originale sur les observables
+    confidence: { label: L('confidence'), types: SDOS, get: (n) => bucket(n.confidence) },
+    status: { label: L('status'), types: SDOS, get: (n) => [n.status?.template?.name || '(aucun)'] },
+    created_year: { label: `${L('created')} (année)`, types: SDOS, get: (n) => year(n.created) },
+    score: { label: L('x_opencti_score'), types: [...SCOS, 'Indicator'], get: (n) => bucket(n.x_opencti_score) },
+    // Conteneurs
+    report_types: field('report_types', ['Report']),
+    published_year: { label: `${L('published')} (année)`, types: ['Report'], get: (n) => year(n.published) },
+    context: field('context', ['Grouping']),
+    note_types: field('note_types', ['Note']),
+    likelihood: { label: L('likelihood'), types: ['Note'], get: (n) => bucket(n.likelihood) },
+    priority: field('priority', ['Case-Incident']),
+    response_types: field('response_types', ['Case-Incident']),
+    // Menaces
+    motivation: field('primary_motivation', ACTORS, none('(aucune)')),
+    secondary_motivations: field('secondary_motivations', ACTORS, none('(aucune)')),
+    resource_level: field('resource_level', ACTORS, none('(n/a)')),
+    threat_actor_types: field('threat_actor_types', THREAT_ACTORS),
+    sophistication: field('sophistication', THREAT_ACTORS, none('(n/a)')),
+    roles: field('roles', THREAT_ACTORS),
+    gender: field('gender', ['Threat-Actor-Individual'], none('(n/a)')),
+    marital_status: field('marital_status', ['Threat-Actor-Individual'], none('(n/a)')),
+    eye_color: field('eye_color', ['Threat-Actor-Individual'], none('(n/a)')),
+    hair_color: field('hair_color', ['Threat-Actor-Individual'], none('(n/a)')),
+    malware_types: field('malware_types', ['Malware']),
+    is_family: field('is_family', ['Malware'], yesNo),
+    architecture_execution_envs: field('architecture_execution_envs', ['Malware']),
+    implementation_languages: field('implementation_languages', ['Malware']),
+    capabilities: field('capabilities', ['Malware'], none('(aucune)')),
+    tool_types: field('tool_types', ['Tool']),
+    tool_version: field('tool_version', ['Tool'], none('(n/a)')),
+    kill_chain_phase: { label: L('killChainPhases'), types: FIELD_TYPES.killChainPhases, get: (n) => none('(aucune)')(fieldValue(n, 'killChainPhases')) },
+    platforms: { label: L('x_mitre_platforms'), types: FIELD_TYPES.x_mitre_platforms, get: (n) => none()(fieldValue(n, 'x_mitre_platforms')) },
+    cvss_severity: field('x_opencti_cvss_base_severity', ['Vulnerability'], none('(n/a)')),
+    cvss4_severity: field('x_opencti_cvss_v4_base_severity', ['Vulnerability'], none('(n/a)')),
+    cisa_kev: field('x_opencti_cisa_kev', ['Vulnerability'], yesNo),
+    cwe: field('x_opencti_cwe', ['Vulnerability']),
+    pattern_type: field('pattern_type', ['Indicator'], none('(n/a)')),
+    indicator_types: field('indicator_types', ['Indicator']),
+    main_observable_type: field('x_opencti_main_observable_type', ['Indicator'], none('(n/a)')),
+    detection: field('x_opencti_detection', ['Indicator'], yesNo),
+    infrastructure_types: field('infrastructure_types', ['Infrastructure']),
+    incident_type: field('incident_type', ['Incident'], none('(n/a)')),
+    severity: field('severity', ['Incident', 'Case-Incident'], none('(n/a)')),
+    source: field('source', ['Incident'], none('(n/a)')),
+    channel_types: field('channel_types', ['Channel']),
+    narrative_types: field('narrative_types', ['Narrative']),
+    event_types: field('event_types', ['Event']),
+    // Identités
+    organization_type: field('x_opencti_organization_type', ['Organization'], none('(n/a)')),
+    reliability: field('x_opencti_reliability', ['Organization', 'Individual', 'Sector', 'Report'], none('(n/a)')),
+    // Observables
+    vendor: field('vendor', ['Software']),
+    version: field('version', ['Software'], none('(n/a)')),
+    product: field('x_opencti_product', ['Software'], none('(n/a)')),
+    languages: field('languages', ['Software'], none('(aucune)')),
+    mime_type: field('mime_type', ['StixFile'], none('(n/a)')),
+    rir: field('rir', ['Autonomous-System'], none('(n/a)')),
+    account_type: field('account_type', ['User-Account'], none('(n/a)')),
+    issuer: field('issuer', ['X509-Certificate'], none('(n/a)')),
+    is_self_signed: field('is_self_signed', ['X509-Certificate'], yesNo),
+    signature_algorithm: field('signature_algorithm', ['X509-Certificate'], none('(n/a)')),
   };
+
+  /**
+   * Attributs de répartition qui ont un sens pour ces types (abstraits ou concrets ; vide = tous) :
+   * [{ key, label, types, common }] — common : porté par tous les types demandés, sinon types = ceux qui le portent.
+   */
+  function groupByFor(types) {
+    const want = expandTypes(asList(types).filter(Boolean));
+    const all = !want.length;
+    return Object.entries(GROUP_BY).flatMap(([key, g]) => {
+      if (!g.types) return [{ key, label: g.label, types: want, common: true }];
+      const hit = all ? g.types : want.filter((t) => g.types.includes(t));
+      if (!hit.length) return [];
+      return [{ key, label: g.label, types: hit, common: !all && hit.length === want.length }];
+    });
+  }
 
   const DATE_FIELDS = Object.fromEntries(OD.LABELS.DATE_FIELDS.map((k) => [k, L(k)]));
 
@@ -1129,7 +1261,8 @@
   OD.dsl = { describeQuery, describeCond, asList };
   OD.types = { TYPE_TREE, expandTypes, possibleRelations };
   OD.match = { matchText, fold, MATCH_LABEL, matchProps, normColor, NAMED };
-  OD.agg = { GROUP_BY, DATE_FIELDS, groupBy, timeline, timeSeries, periodKey };
+  OD.agg = { GROUP_BY, groupByFor, DATE_FIELDS, groupBy, timeline, timeSeries, periodKey };
   OD.text = { TEXT_FIELDS, searchValue };
+  OD.fields = { TYPES: FIELD_TYPES, applies: fieldApplies, value: fieldValue };
   OD.queries = { DISPLAY_FIELDS, Q_OBJECTS, Q_CONTAINERS_OBJECTS, Q_RELATIONSHIPS };
 })(typeof window !== 'undefined' ? window : globalThis);

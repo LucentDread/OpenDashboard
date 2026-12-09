@@ -238,6 +238,37 @@ async function main() {
     assert.deepEqual(OD.table.openctiLinks({ openctiUrl: () => null }, reports), []);
   });
 
+  await check('attributs de répartition propres au type de l’entité', async () => {
+    const keys = (t) => OD.agg.groupByFor(t).map((a) => a.key);
+    assert.ok(keys(['Software']).includes('vendor'));
+    assert.ok(!keys(['Report']).includes('vendor') && keys(['Report']).includes('report_types'));
+    assert.ok(!keys(['Software']).includes('status'), 'pas de statut sur un observable');
+    assert.ok(keys(['Malware']).includes('kill_chain_phase') && keys(['Vulnerability']).includes('cvss_severity'));
+    // type abstrait : les attributs propres à certains types restent proposés, avec les types concernés
+    const v = OD.agg.groupByFor(['Stix-Cyber-Observable']).find((a) => a.key === 'vendor');
+    assert.deepEqual([v.common, v.types], [false, ['Software']]);
+    assert.ok(OD.agg.groupByFor([]).every((a) => OD.agg.GROUP_BY[a.key]), 'sans type : tout le catalogue');
+    assert.equal(OD.agg.groupByFor([]).length, Object.keys(OD.agg.GROUP_BY).length);
+    // le widget « Attribut » et les colonnes suivent la même règle
+    assert.ok(OD.widgets.attributesFor(['Software']).some(([k]) => k === 'vendor'));
+    assert.ok(!OD.widgets.attributesFor(['Report']).some(([k]) => k === 'vendor'));
+    assert.ok(OD.widgets.attributesFor(['Report'], ['vendor']).some(([k]) => k === 'vendor'), 'un attribut déjà choisi reste affiché');
+    assert.ok(OD.table.COLUMN_KEYS.every((k) => OD.table.COLUMNS[k]));
+  });
+
+  await check('valeur retenue pour chaque entité liée : éditeur des logiciels', async () => {
+    const none = { time: { mode: 'none' } };
+    // vulnérabilités, une valeur par éditeur des logiciels qui les ont (logiciel → has → vulnérabilité)
+    const d = await OD.widgets.compute({ type: 'distribution-list', dataSelection: [{ query: { type: 'Vulnerability' } }],
+      params: { ...none, attribute: 'related', related: { relationship: ['has'], direction: 'in', targetType: 'Software' }, linkedAttribute: 'vendor' } }, { engine });
+    const by = Object.fromEntries(d.groups.map((g) => [g.key, g.count]));
+    // Apache (2 logiciels) et VMware : CVE-2021-44228 ; VMware et Progress : CVE-2023-34362
+    assert.equal(by.Apache, 1);
+    assert.equal(by.VMware, 2);
+    assert.equal(by.Progress, 1);
+    assert.ok(!('(aucun)' in by));
+  });
+
   await check('colonnes par défaut du widget Liste', async () => {
     assert.deepEqual(OD.table.defaultColumns([{}], { dateField: 'published' }), ['name', 'entity_type', 'createdBy', 'objectLabel', 'objectMarking', 'published']);
     assert.ok(OD.table.defaultColumns([{ status: { template: { name: 'NEW' } } }]).includes('status'));
