@@ -1,5 +1,10 @@
 # Changements
 
+## Non publié
+
+### Confort
+- Widgets : changer un réglage d’affichage (couleurs et classes de la carte, légende, empilé, colonnes, attributs) ne relance plus les requêtes ; changer les « valeurs affichées » (filtre, n premières, Autres, « (aucun) ») ou le nom d’une série remet en forme les comptes déjà lus. Seuls la requête, la dimension, le nombre affiché et la période relancent OpenCTI.
+
 ## 1.0.0 — 2026-12-08
 
 ### Tableaux publiés
@@ -25,7 +30,6 @@
 - Légende avec les bornes de chaque classe. Nouveau module `js/choro.js`.
 
 ### Confort
-- Widgets : changer un réglage d’affichage (couleurs et classes de la carte, légende, empilé, colonnes, attributs) ne relance plus les requêtes ; changer les « valeurs affichées » (filtre, n premières, Autres, « (aucun) ») ou le nom d’une série remet en forme les comptes déjà lus. Seuls la requête, la dimension, le nombre affiché et la période relancent OpenCTI.
 - Favicon (barres et loupe aux couleurs de l’application), intégré à la page : aucun fichier ni accès réseau.
 - Éditeur de widget : changer un réglage ne fait plus remonter le panneau en haut (position de défilement et champ actif conservés).
 - Champs à choix multiples : en quittant le champ (clic ailleurs, Tab), le texte de recherche s’efface et seules les bulles restent.
