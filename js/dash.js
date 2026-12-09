@@ -244,6 +244,42 @@
   const closeMenus = () => $$('.addmenu-list').forEach((m) => { m.hidden = true; });
   const gridStyle = (w) => `--w:${Math.max(1, Math.min(12, w.layout.w))};--h:${Math.max(1, Math.min(14, w.layout.h))}`;
 
+  // ---------------------------------------------------------------------------
+  // Mémoire des requêtes GraphQL des widgets : une même requête (texte + variables) n'est envoyée
+  // qu'une fois tant qu'on ne rafraîchit pas. Changer un réglage qui ne modifie pas les requêtes
+  // (intervalle, tri, couleurs, attribut affiché…) recalcule le widget sans rien renvoyer à OpenCTI.
+  // Les requêtes identiques de plusieurs widgets sont aussi partagées.
+  // ---------------------------------------------------------------------------
+  const memo = new Map();       // clé requête → Promise<données>
+  let memoEng = null;
+  function clearMemo() { memo.clear(); memoEng = null; }
+  function memoEngine() {
+    const base = app.engine;
+    if (memoEng && memoEng._base === base) return memoEng;
+    const t = base.t;
+    const keyOf = (q, v) => `${q}\u0000${JSON.stringify(v ?? {})}`;
+    // Copie à chaque lecture : le moteur peut retoucher les objets reçus.
+    const read = (k) => memo.get(k).then((d) => structuredClone(d));
+    const mt = Object.create(t);
+    mt.request = (q, v, label) => {
+      const k = keyOf(q, v);
+      if (!memo.has(k)) {
+        if (memo.size > 2000) memo.clear();
+        const pr = t.request(q, v, label);
+        memo.set(k, pr);
+        pr.catch(() => memo.delete(k));
+      }
+      return read(k);
+    };
+    const eng = Object.create(base);
+    eng._base = base;
+    eng.t = mt;
+    // Nombre de requêtes affiché sous le widget : seulement celles vraiment envoyées.
+    eng.gql = function gql(ctx, q, v, label) { if (!memo.has(keyOf(q, v))) ctx.requests++; return mt.request(q, v, label); };
+    memoEng = eng;
+    return eng;
+  }
+
   async function runWidget(w, force) {
     const el = $(`.w[data-id="${w.id}"]`);
     if (!el) return;
@@ -270,9 +306,10 @@
       observers.set(w.id, ro);
     };
     const c = cache.get(w.id);
+    if (force) clearMemo();
     if (c && c.key === key && !force) {
       if (c.shape !== keys.shape) {
-        try { c.data = await WG().reshape(w, c.data, { engine: app.engine }); c.shape = keys.shape; }
+        try { c.data = await WG().reshape(w, c.data, { engine: memoEngine() }); c.shape = keys.shape; }
         catch (e) { body.replaceChildren(h('div', { class: 'err-box' }, `Échec : ${e.message}`)); return; }
       }
       draw(c.data); observe(c.data); meta.replaceChildren(...metaLine(w, c.data).filter(Boolean)); return;
@@ -280,8 +317,11 @@
     body.replaceChildren(h('div', { class: 'loading' }, 'Exécution…'));
     try {
       if (w.type !== 'text') await app.ensureReady();
-      const data = await WG().compute(w, { engine: app.engine, time: current.time });
-      cache.set(w.id, { key, shape: keys.shape, data });
+      // Même « maintenant » que le calcul précédent : les périodes relatives (30 derniers jours…)
+      // donnent les mêmes bornes, donc les mêmes requêtes, déjà en mémoire.
+      const now = c && !force ? c.now : new Date();
+      const data = await WG().compute(w, { engine: memoEngine(), time: current.time, now });
+      cache.set(w.id, { key, shape: keys.shape, data, now });
       if (!el.isConnected) return;
       draw(data); observe(data);
       meta.replaceChildren(...metaLine(w, data).filter(Boolean));
@@ -298,7 +338,7 @@
       `⏱ ${OD.time.describe(data.time, { fieldLabel: OD.time.FIELDS[data.timeField] || data.timeField }).split(' · ')[1]}`)
       : own === 'none' && current.time.op !== 'all' ? h('span', { class: 'tchip', title: 'Ce widget ignore la temporalité du tableau' }, '⏱ toutes dates') : null;
     const warn = data.stats.warning ? h('span', { class: 'warn', title: data.stats.warning }, `⚠ ${data.stats.warnLabel || 'comptes partiels'}`) : null;
-    return [t, warn, h('span', {}, `${data.stats.requests} req. · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
+    return [t, warn, h('span', { title: data.stats.requests ? null : 'Recalculé à partir des données déjà chargées : aucune requête envoyée. ↻ pour recharger.' }, data.stats.requests ? `${data.stats.requests} req. · ${data.stats.ms} ms` : `données en mémoire · ${data.stats.ms} ms`), h('span', { class: 'q', title: q }, `· ${q}`)];
   }
 
   // ---------------------------------------------------------------------------
@@ -405,7 +445,7 @@
       ['Restaurer les exemples', 'Ajoute les tableaux d’exemple manquants', () => {
         let n = 0;
         app.clone(OD.defaultDashboards).items.forEach((x) => { if (!byId(x.id)) { state.items.push(x); n++; } else if (confirm(`Remplacer « ${byId(x.id).title} » par sa version d’origine ?`)) { state.items[state.items.indexOf(byId(x.id))] = x; n++; } });
-        cache.clear(); save(); current = null; show(state.activeId); app.toast(`${n} tableau(x) restauré(s)`);
+        cache.clear(); clearMemo(); save(); current = null; show(state.activeId); app.toast(`${n} tableau(x) restauré(s)`);
       }],
       ['Supprimer ce tableau', 'Définitif sur cet appareil', () => {
         if (!confirm(`Supprimer le tableau « ${d.title} » et ses ${d.widgets.length} widget(s) ?`)) return;
@@ -441,7 +481,7 @@
       const existing = x.id && byId(x.id);
       if (existing) state.items[state.items.indexOf(existing)] = x; else { x.id = x.id || uid('d'); state.items.push(x); }
     });
-    cache.clear(); save();
+    cache.clear(); clearMemo(); save();
     current = null; show(list[list.length - 1].id);
     return list.length;
   }
@@ -1153,7 +1193,7 @@
     });
   }
 
-  function refreshAll() { cache.clear(); published.loaded = false; loadPublished(); if (current) renderAll(); }
+  function refreshAll() { cache.clear(); clearMemo(); published.loaded = false; loadPublished(); if (current) renderAll(); }
 
   OD.dash = { init, show, refreshAll, newWidgetFromQuery, openEntity, loadPublished, _state: () => state, _openEditor: (w) => openEditor(w, { isNew: true }), _published: () => published };
 })(typeof window !== 'undefined' ? window : globalThis);

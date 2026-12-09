@@ -171,10 +171,17 @@ const server = http.createServer((req, res) => {
   }
   const file = path.normalize(path.join(root, rel === '/' ? 'index.html' : rel));
   if (!file.startsWith(root) || file.includes(`${path.sep}node_modules${path.sep}`) || file.startsWith(path.join(root, 'data') + path.sep) || file === publishedFile) { res.writeHead(403); return res.end(); }
-  fs.readFile(file, (err, data) => {
-    if (err) { res.writeHead(404); return res.end('Introuvable'); }
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream' });
-    res.end(data);
+  // Pas de mise en cache aveugle : le navigateur revalide chaque fichier (ETag), sinon il pourrait
+  // garder d'anciens scripts après une mise à jour et mélanger deux versions de l'application.
+  fs.stat(file, (err, st) => {
+    if (err || !st.isFile()) { res.writeHead(404); return res.end('Introuvable'); }
+    const etag = `"${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, { ETag: etag, 'Cache-Control': 'no-cache' }); return res.end(); }
+    fs.readFile(file, (err2, data) => {
+      if (err2) { res.writeHead(404); return res.end('Introuvable'); }
+      res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] || 'application/octet-stream', ETag: etag, 'Cache-Control': 'no-cache' });
+      res.end(data);
+    });
   });
 });
 

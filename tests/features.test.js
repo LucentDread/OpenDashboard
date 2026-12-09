@@ -454,6 +454,21 @@ async function main() {
     assert.deepEqual(re.groups, full.groups);
   });
 
+  await check('mêmes requêtes → mêmes données, période relative figée', async () => {
+    const W = OD.widgets;
+    const now = new Date('2026-10-01T12:00:00Z');
+    const w = (params) => ({ type: 'vertical-bar', dataSelection: [{ query: { type: 'Report' } }], params: { time: { mode: 'own', field: 'auto', op: 'last', n: 90, unit: 'days' }, ...params } });
+    const seen = [];
+    const t0 = engine.t;
+    const spy = Object.create(t0); spy.request = (q, v, l) => { seen.push(JSON.stringify([q, v])); return t0.request(q, v, l); };
+    const eng = Object.create(engine); eng.t = spy;
+    await W.compute(w({ interval: 'month' }), { engine: eng, now });
+    const first = seen.splice(0);
+    await W.compute(w({ interval: 'week', stacked: true }), { engine: eng, now });
+    // l'intervalle ne change pas les requêtes envoyées : la mémoire du tableau les sert sans réseau
+    assert.deepEqual(seen, first);
+  });
+
   await check('carte : palettes et répartitions des couleurs', async () => {
     const C = globalThis.OD.choro;
     const vals = [1, 2, 2, 3, 4, 5, 8, 13, 21, 34, 55, 89];

@@ -251,6 +251,7 @@ Un clic sur une entité dans un widget (ligne de liste, favori, part d’une ré
 Plusieurs tableaux de bord, chacun avec :
 
 - titre, description et **temporalité** appliquée à tous ses widgets (voir plus bas) ;
+- **requêtes en mémoire** : chaque requête GraphQL d’un widget n’est envoyée qu’une fois (et partagée entre widgets) jusqu’au prochain rafraîchissement (↻ du widget, rafraîchir le tableau, changement de mode ou d’URL). Modifier un réglage qui ne change pas les requêtes (couleurs, classes, intervalle, tri, colonnes, valeurs affichées…) recalcule le widget sans réinterroger OpenCTI ; il affiche alors « données en mémoire » ;
 - mise en page libre sur une grille de 12 colonnes : en mode « Mise en page », on déplace un widget par sa poignée ⠿ et on le redimensionne par son coin (souris ou doigt) ;
 - duplication, copie d’un widget vers un autre tableau, export et import JSON (un tableau ou tous).
 

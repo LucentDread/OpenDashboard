@@ -3,7 +3,8 @@
 ## Non publié
 
 ### Confort
-- Widgets : changer un réglage d’affichage (couleurs et classes de la carte, légende, empilé, colonnes, attributs) ne relance plus les requêtes ; changer les « valeurs affichées » (filtre, n premières, Autres, « (aucun) ») ou le nom d’une série remet en forme les comptes déjà lus. Seuls la requête, la dimension, le nombre affiché et la période relancent OpenCTI.
+- Widgets : une modification qui ne change pas les requêtes ne réinterroge plus OpenCTI, pour tous les types et tous les réglages. Les requêtes GraphQL des widgets sont gardées en mémoire (même texte et mêmes variables → même réponse) jusqu’au prochain rafraîchissement (↻, « Rafraîchir le tableau », changement de mode ou d’URL) ; les périodes relatives gardent les bornes du dernier chargement. Les couleurs, la légende, les colonnes… ne font que redessiner ; les « valeurs affichées » remettent en forme les comptes déjà lus. Les widgets qui partagent une requête ne l’envoient qu’une fois. Sous le widget, « données en mémoire » remplace le nombre de requêtes quand rien n’a été envoyé.
+- `tools/serve.js` : les fichiers de l’application sont revalidés à chaque chargement (`ETag`, `Cache-Control: no-cache`) ; le navigateur ne garde plus d’anciens scripts après une mise à jour.
 
 ## 1.0.0 — 2026-12-08
 
