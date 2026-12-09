@@ -113,29 +113,33 @@ Onglet **Réglages** :
 
 ### 4. Où sont mes tableaux de bord ?
 
-Dans le **navigateur** de chaque utilisateur (`localStorage`), pas sur le serveur ni dans OpenCTI. Conséquences :
+Sur le **serveur** `tools/serve.js`, sous le **compte OpenCTI** de chaque utilisateur, jamais dans le navigateur. Le serveur identifie chaque appel par le jeton OpenCTI de l’utilisateur (requête `me` sur l’instance). Conséquences :
 
-- un autre navigateur ou un autre poste ne voit pas les mêmes tableaux ;
-- vider les données du site efface les tableaux ;
-- pour partager ou sauvegarder : menu ⋯ du tableau → **Exporter / importer** (un tableau ou tous, en JSON).
+- chacun retrouve ses tableaux depuis n’importe quel poste ou navigateur, dès que son jeton est renseigné dans les Réglages (cochez « Mémoriser le jeton sur cet appareil » pour ne pas le ressaisir) ;
+- chaque modification est **enregistrée automatiquement** (« ✓ Enregistré » à côté du titre). Si le même tableau a été modifié entre-temps dans un autre onglet ou sur un autre poste, la version la plus récente est rechargée et un message le signale ;
+- le dernier tableau ouvert est retenu par le serveur ;
+- **Exporter / importer** (menu Gérer ⋯) reste disponible : un tableau ou tous, en JSON, pour sauvegarder ou passer des tableaux d’un serveur à l’autre.
 
-Changer l’adresse de la page (autre serveur, autre port) revient à changer de stockage : exporter avant, importer après.
+Sans `tools/serve.js` (page ouverte en `file://`, ou servie par un autre serveur web) ou sans jeton accepté, les tableaux ne sont **qu’en mémoire** et perdus à la fermeture de la page : « ⚠ non enregistré » s’affiche à côté du titre. Utilisez alors l’export JSON.
 
-#### Publier un tableau pour tous les utilisateurs
+Sans `--target` (mock seul), le serveur n’a qu’un utilisateur, « Utilisateur local ».
 
-Avec `tools/serve.js` (option B, lancé avec `--target`), menu **Gérer ⋯ → Publier** : le tableau devient visible par **tous les utilisateurs de ce serveur**, dans le groupe « Publiés » de la liste des tableaux.
+**Première connexion.** Les tableaux d’exemple sont créés. Les tableaux gardés dans le navigateur par une version précédente sont repris sous votre compte (sauf les exemples non modifiés), puis effacés du navigateur.
 
-- **En lecture seule** pour les autres. « Gérer ⋯ → Copier dans mes tableaux » en fait une copie locale modifiable. La temporalité peut être changée le temps de la consultation.
-- **Chacun voit les données selon ses propres droits OpenCTI.** Seule la *définition* du tableau est partagée (requêtes, widgets, mise en page), jamais les données ni le jeton de l'auteur.
-- **Mises à jour.** Vos modifications restent locales jusqu’à **Mettre à jour la publication**. **Retirer la publication** la supprime pour tous, mais votre tableau local est conservé.
-- **Droits.** Seuls l’auteur et les administrateurs OpenCTI (capacité `BYPASS` ou `SETTINGS_SETACCESSES`) peuvent modifier ou retirer une publication. Le serveur identifie chaque appel par le jeton OpenCTI de l’utilisateur (requête `me` sur l’instance) : sans jeton valide, il ne lit ni n’écrit rien.
-- **Stockage.** Fichier `data/published-dashboards.json` (modifiable avec `--published <fichier>`). Le dossier `data/` n’est pas servi par le serveur. Sauvegardez ce fichier avec le reste du serveur.
-- **Lien direct.** Un tableau publié a une adresse partageable (`#tableau/pub-…`).
-- Avec un autre serveur web (reverse proxy seul) ou en `file://`, la publication n’est pas disponible : utilisez l’export JSON.
+#### Tableaux publics
+
+Menu **Gérer ⋯ → Rendre public** : le tableau devient visible par **tous les utilisateurs de ce serveur**, dans le groupe « Publics, des autres utilisateurs » de leur liste. C’est **le même tableau** : aucune copie n’est créée, et chaque modification de son auteur est aussitôt visible par les autres (leur page le relit à l’ouverture puis chaque minute). **Rendre privé** le retire pour les autres.
+
+- **En lecture seule** pour les autres. « Gérer ⋯ → Copier dans mes tableaux » en fait une copie modifiable, sous leur compte. La temporalité peut être changée le temps de la consultation.
+- **Chacun voit les données selon ses propres droits OpenCTI.** Seule la *définition* du tableau est partagée (requêtes, widgets, mise en page), jamais les données ni le jeton de l’auteur.
+- **Droits.** Seul l’auteur modifie ou supprime son tableau. Un administrateur OpenCTI (capacité `BYPASS` ou `SETTINGS_SETACCESSES`) peut rendre privé le tableau public d’un autre.
+- **Lien direct.** Chaque tableau a une adresse partageable (`#tableau/<id>`), qui ne s’ouvre pour les autres que s’il est public.
+
+**Stockage.** Fichier `data/dashboards.json` (modifiable avec `--dashboards <fichier>`). Le dossier `data/` n’est pas servi par le serveur. Sauvegardez ce fichier avec le reste du serveur. Il ne contient que des définitions de tableaux, jamais de jeton ni de données OpenCTI. Au premier démarrage, l’ancien fichier des tableaux publiés (`data/published-dashboards.json`, ou `--published <fichier>`) est repris : ses tableaux deviennent des tableaux publics de leur auteur.
 
 ### Mettre à jour
 
-Remplacer les fichiers par ceux de la nouvelle version, en gardant votre `config.js`. Les tableaux de bord stockés dans les navigateurs sont migrés automatiquement.
+Remplacer les fichiers par ceux de la nouvelle version, en gardant votre `config.js` et le dossier `data/` (tableaux de bord). Les tableaux encore gardés dans les navigateurs par une ancienne version sont repris sur le serveur à la première connexion de chaque utilisateur.
 
 ## Air-gap
 
@@ -377,7 +381,7 @@ On choisit :
 
 Les dates relatives sont recalculées à chaque exécution. OpenCTI reçoit des dates ISO ordinaires (`gte` / `lte`), ajoutées à la requête du widget. Sur une période qui a un début, le widget Nombre affiche l’écart avec la période précédente de même durée, et les graphiques temporels couvrent toute la période.
 
-Les tableaux sont gardés dans le navigateur (`localStorage`). Un tableau d’une version antérieure du POC est converti automatiquement.
+Les tableaux sont enregistrés par `tools/serve.js`, sous le compte OpenCTI de chaque utilisateur (voir « Où sont mes tableaux de bord ? »). Un tableau d’une version antérieure du POC est converti automatiquement.
 
 ## Structure
 

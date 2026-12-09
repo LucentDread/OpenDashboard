@@ -261,6 +261,8 @@ tbody tr:hover { background: var(--surface-2); }
 .w .wactions { gap: 0; flex-wrap: nowrap; flex: none; }
 .w .wactions .btn { padding: 3px 7px; }
 .w .panel-body { flex: 1; min-height: 0; overflow: hidden; position: relative; }
+.save-state { margin-left: 10px; font: 500 12px var(--f-body, inherit); color: var(--ink-3); vertical-align: middle; white-space: nowrap; }
+.save-state.warn, .save-state.err { color: var(--warn); }
 .pub-line { margin: 4px 0 0; color: var(--ink-2); font-size: 13px; }
 .chip.pub { background: var(--accent-soft, rgba(60,120,220,.12)); color: var(--accent, #2b6cd4); font-weight: 600; margin-right: 2px; }
 .w .drag { display: none; cursor: grab; color: var(--ink-3); font-size: 16px; padding: 2px 4px; touch-action: none; user-select: none; }
@@ -627,7 +629,7 @@ dialog textarea { min-height: 260px; }
       <button class="btn primary" id="dash-add" type="button">+ Widget</button>
     </div>
     <div class="view-head">
-      <div><h2 id="dash-title">Tableau de bord</h2><p id="dash-desc"></p></div>
+      <div><h2><span id="dash-title">Tableau de bord</span><span id="dash-save" class="save-state" hidden></span></h2><p id="dash-desc"></p></div>
     </div>
     <p class="note layout-help" id="layout-help" hidden>Mode mise en page : faites glisser la poignée ⠿ pour déplacer un widget, et le coin inférieur droit pour le redimensionner (largeur en colonnes sur 12, hauteur en lignes). Les changements sont enregistrés aussitôt.</p>
     <div class="grid" id="dash-grid"></div>

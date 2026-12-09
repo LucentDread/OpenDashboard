@@ -2,6 +2,14 @@
 
 ## Non publié
 
+### Tableaux enregistrés sur le serveur
+- **Plus rien dans le navigateur** : les tableaux sont enregistrés par `tools/serve.js` (`/api/dashboards`, fichier `data/dashboards.json`, option `--dashboards`), sous le compte OpenCTI de l’utilisateur (identifié par son jeton). Chacun les retrouve depuis n’importe quel poste.
+- **Enregistrement automatique** de chaque modification (« ✓ Enregistré » à côté du titre) ; modification concurrente (autre onglet, autre poste) détectée : la version la plus récente est rechargée.
+- **Public / privé** remplace la publication : un tableau public est le même objet, sans copie ; les modifications de l’auteur sont visibles aussitôt par les autres (relu à l’ouverture puis chaque minute), en lecture seule. Un administrateur OpenCTI peut rendre privé le tableau d’un autre.
+- Reprise automatique des anciens tableaux publiés (`data/published-dashboards.json`) et, à la première connexion, des tableaux gardés dans le navigateur par une version précédente.
+- Sans serveur ou sans jeton : tableaux en mémoire seulement, « ⚠ non enregistré » ; l’export / import JSON reste disponible.
+- Sans `--target` (mock seul), un utilisateur unique « Utilisateur local ».
+
 ### Confort
 - Widgets : une modification qui ne change pas les requêtes ne réinterroge plus OpenCTI, pour tous les types et tous les réglages. Les requêtes GraphQL des widgets sont gardées en mémoire (même texte et mêmes variables → même réponse) jusqu’au prochain rafraîchissement (↻, « Rafraîchir le tableau », changement de mode ou d’URL) ; les périodes relatives gardent les bornes du dernier chargement. Les couleurs, la légende, les colonnes… ne font que redessiner ; les « valeurs affichées » remettent en forme les comptes déjà lus. Les widgets qui partagent une requête ne l’envoient qu’une fois. Sous le widget, « données en mémoire » remplace le nombre de requêtes quand rien n’a été envoyé.
 - `tools/serve.js` : les fichiers de l’application sont revalidés à chaque chargement (`ETag`, `Cache-Control: no-cache`) ; le navigateur ne garde plus d’anciens scripts après une mise à jour.
