@@ -92,6 +92,21 @@
     ['Grouping', 'Groupings'],
     ['Note', 'Notes'],
     ['Case-Incident', 'Cas (incident)'],
+    ['Opinion', 'Opinions'],
+    ['Observed-Data', 'Données observées'],
+    ['Case-Rfi', 'Demandes d’information'],
+    ['Case-Rft', 'Demandes de retrait'],
+    ['Feedback', 'Commentaires'],
+    ['Task', 'Tâches'],
+    ['Language', 'Langues'],
+    ['Data-Component', 'Composants de données'],
+    ['Data-Source', 'Sources de données'],
+    ['Malware-Analysis', 'Analyses de code malveillant'],
+    ['System', 'Systèmes'],
+    ['SecurityPlatform', 'Plateformes de sécurité'],
+    ['Position', 'Positions'],
+    ['Administrative-Area', 'Zones'],
+    ['Location', 'Tous lieux'],
     ['Container', 'Tous conteneurs'],
     ['Country', 'Pays'],
     ['Region', 'Régions'],
@@ -116,6 +131,24 @@
     ['User-Account', 'Comptes utilisateur (observable)'],
     ['Cryptocurrency-Wallet', 'Portefeuilles de cryptomonnaie (observable)'],
     ['X509-Certificate', 'Certificats X.509 (observable)'],
+    ['Artifact', 'Artefacts (observable)'],
+    ['Bank-Account', 'Comptes bancaires (observable)'],
+    ['Credential', 'Informations d’identification (observable)'],
+    ['Cryptographic-Key', 'Clés cryptographiques (observable)'],
+    ['Directory', 'Dossiers (observable)'],
+    ['Email-Message', 'Mails (observable)'],
+    ['Email-Mime-Part-Type', 'Mails - Parties MIME (observable)'],
+    ['Media-Content', 'Contenus média (observable)'],
+    ['Mutex', 'Mutex (observable)'],
+    ['Network-Traffic', 'Trafic réseau (observable)'],
+    ['Payment-Card', 'Cartes de paiement (observable)'],
+    ['Persona', 'Personas (observable)'],
+    ['Phone-Number', 'Numéros de téléphone (observable)'],
+    ['Process', 'Processus (observable)'],
+    ['Text', 'Textes (observable)'],
+    ['Tracking-Number', 'Numéros de suivi (observable)'],
+    ['User-Agent', 'User agents (observable)'],
+    ['Windows-Registry-Value-Type', 'Clés de reg. Windows - Valeurs (observable)'],
     ['Stix-Cyber-Observable', 'Tous observables'],
     ['Stix-Core-Object', 'Toutes entités et observables'],
   ];
@@ -126,7 +159,7 @@
   const TYPES = byGroupThenAlpha(RAW_TYPES.map(([v, l]) => (OBS_TYPES.has(v) || / \(observable\)$/.test(l) ? [v, l, 'Observables'] : [v, l])));
   const noun = (t, n = 2) => OD.phrase.noun(t, n === 1 ? 1 : 2);
   const phrase = (q) => OD.phrase.query(q, { html: true });
-  const CONTAINER_TYPES = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
+  const CONTAINER_TYPES = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task', 'Container'];
   // Libellés : js/labels.js (mêmes noms que dans OpenCTI)
   const L = OD.LABELS.label;
   const FIELDS = ['name', 'alias', 'description', 'content', 'confidence', 'created', 'published', 'created_at', 'updated_at', 'modified',

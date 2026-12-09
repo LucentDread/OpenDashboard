@@ -55,7 +55,7 @@
   const attributesFor = (types, keep = []) => Object.entries(ATTRIBUTES).filter(([k]) => keep.includes(k) || OD.fields.applies(k, types));
 
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
-  const CONTAINERS = ['Report', 'Grouping', 'Note', 'Case-Incident', 'Container'];
+  const CONTAINERS = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task', 'Container'];
   function defaultDateField(q) { return asList(q && q.type).some((t) => CONTAINERS.includes(t)) ? 'published' : 'created'; }
 
   function blank(type) {

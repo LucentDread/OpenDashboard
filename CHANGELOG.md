@@ -1,5 +1,26 @@
 # Changements
 
+## 1.1.1 — 2026-12-09
+
+### Jeu de données du mock complet
+- **Tous les types d’objets d’OpenCTI 6.7.7** sont présents (au moins deux de chaque) : les 19 types d’entités, les 10 conteneurs (rapports, groupements, notes, opinions, données observées, cas d’incident, demandes d’information et de retrait, commentaires, tâches), les 5 identités, les 5 lieux et les 32 types d’observables (logiciels, fichiers, processus, trafic réseau, comptes, certificats, cartes de paiement, personas…).
+- **Au moins une relation de chaque sorte autorisée** par OpenCTI (les 517 de la table de l’instance), y compris celles dont une extrémité est une relation (« la relation cible est située dans… »), plus des relations « liée à ».
+- **Objets entièrement renseignés** : chaque attribut du type est rempli avec des valeurs des vocabulaires par défaut d’OpenCTI (première / dernière observation, confiance, auteur, marquages, libellés, phases de kill chain, CVSS 3 / 4 / 2, CWE, KEV et EPSS réels des CVE, tactiques ATT&CK réelles, coordonnées des lieux, empreintes des fichiers…). **Relations entièrement renseignées** : période (début ≤ fin), description, confiance, dates de création et de modification, auteur, marquages, phases de kill chain pour les techniques utilisées.
+- Les objets et relations du scénario de démonstration (QuartzLoader…) gardent leurs valeurs ; seuls leurs attributs vides sont complétés.
+- Le mock calcule le **nom affiché** comme OpenCTI (« Apache Log4j (2.14.1) » pour un logiciel, empreinte SHA-256 pour un fichier, « [T1078] Valid Accounts » pour une technique…) et renvoie les empreintes, les phases de kill chain et la source de données des composants.
+- Vocabulaires : toutes les listes par défaut d’OpenCTI 6.7.7, avec le décompte des usages.
+- Schéma du mock généré depuis le schéma GraphQL d’OpenCTI 6.7.7 (`npm run build:mock-schema`) ; table des relations lue sur l’instance (`npm run build:relations`, en JavaScript).
+
+### Interface
+- Les nouveaux types sont proposés dans les listes de types (opinions, données observées, demandes d’information et de retrait, commentaires, tâches, langues, sources et composants de données, analyses de code malveillant, systèmes, plateformes de sécurité, positions, zones, tous les observables), avec leurs attributs dans les widgets (opinion, notation, nombre d’observations, types de demande, couches de collecte, type de plateforme, résultat d’analyse…).
+
+### Instance locale de test
+- `tools/opencti-local/seed.js` charge tout le jeu : les champs envoyés sont lus sur l’instance (entrée de création de chaque type), les attributs qu’elle ignore sont posés ensuite, les relations et conteneurs sont créés dès que leur contenu existe.
+- `npm run test:live` compare, pour chaque type, tous les attributs exposés par l’instance, et toutes les relations avec leurs dates. Sur une instance vide chargée par `seed.js` : 137 vérifications identiques, 11 écarts connus (date d’ajout à la plateforme, recherche plein texte, TLP:AMBER+STRICT, décompte des usages), aucun écart inattendu.
+
+### Corrections
+- Mock : les libellés des relations sont renvoyés (la liste était toujours vide).
+
 ## 1.1.0 — 2026-12-09
 
 ### Tableaux enregistrés sur le serveur

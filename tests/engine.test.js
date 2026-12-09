@@ -87,7 +87,7 @@ async function main() {
 
     await check('exclusion d’une relation (negate)', async () => {
       const r = await names({ type: 'Intrusion-Set', where: { relatedTo: QZ, relationship: ['uses'], negate: true } });
-      assert.equal(r.length, 7);
+      assert.equal(r.length, 10); // 15 MOA, dont 5 utilisent QuartzLoader
       assert.ok(!r.includes('Tidal Fox'));
     });
 
@@ -127,18 +127,46 @@ async function main() {
     const p2 = OD.types.possibleRelations(mapping, 'Intrusion-Set', 'Threat-Actor-Group');
     assert.ok(p2.out.includes('attributed-to'));
     const data = OD.mockData.build();
-    const byId = Object.fromEntries(data.entities.map((e) => [e.id, e]));
+    const byId = Object.fromEntries([...data.entities, ...data.relationships].map((e) => [e.id, e]));
+    // Une extrémité peut être une relation (« targets_Country » : la relation targets est située dans un pays)
+    const kind = (o) => o.relationship_type || o.entity_type;
+    const seen = new Set();
     data.relationships.forEach((r) => {
-      const k = `${byId[r.fromId].entity_type}_${byId[r.toId].entity_type}`;
+      const k = `${kind(byId[r.fromId])}_${kind(byId[r.toId])}`;
+      seen.add(`${k}:${r.relationship_type}`);
       // related-to est toujours permis par OpenCTI et absent de la table
       assert.ok(r.relationship_type === 'related-to' || (mapping[k] || []).includes(r.relationship_type), `relation hors schéma dans le mock : ${k} ${r.relationship_type}`);
     });
-    console.log('ok   table des relations (instance = embarquée, mock conforme)');
+    // Le mock contient au moins une relation de chaque sorte autorisée par OpenCTI
+    const absent = Object.entries(mapping).flatMap(([k, v]) => v.map((t) => `${k}:${t}`)).filter((x) => !seen.has(x));
+    assert.deepEqual(absent, [], 'sortes de relations absentes du mock');
+    console.log('ok   table des relations (instance = embarquée, mock conforme et complet)');
 
-    assert.equal((await engine.suggest('label')).length, 13);
+    // Tous les types d'objets d'OpenCTI, au moins deux objets chacun ; relations entièrement renseignées
+    const perType = {};
+    data.entities.forEach((e) => { perType[e.entity_type] = (perType[e.entity_type] || 0) + 1; });
+    assert.deepEqual(OD.mockData.TYPES.filter((t) => !(perType[t] >= 2)), [], 'types absents ou isolés dans le mock');
+    data.relationships.forEach((r) => {
+      ['start_time', 'stop_time', 'description', 'confidence', 'created', 'modified', 'createdBy'].forEach((k) => assert.ok(r[k] != null && r[k] !== '', `relation sans ${k}`));
+      assert.ok(r.start_time <= r.stop_time, 'période inversée');
+      assert.ok(r.markings.length, 'relation sans marquage');
+    });
+    data.entities.filter((e) => OD.types.expandTypes(['Stix-Domain-Object']).includes(e.entity_type))
+      .forEach((e) => ['created', 'confidence', 'markings'].forEach((k) => assert.ok(e[k] != null, `${e.entity_type} sans ${k}`)));
+    // Noms affichés calculés comme OpenCTI
+    const repr = OD.mockData.representative;
+    assert.ok(data.entities.some((e) => repr(e) === 'Apache Log4j (2.14.1)'));
+    assert.ok(data.entities.some((e) => repr(e) === '[T1078] Valid Accounts'));
+    assert.ok(data.entities.some((e) => e.entity_type === 'StixFile' && /^[0-9a-f]{64}$/.test(repr(e))));
+    console.log('ok   mock : tous les types d’OpenCTI, objets et relations renseignés');
+
+    assert.equal((await engine.suggest('label')).length, 17); // 13 du scénario + 4 du catalogue
     assert.deepEqual((await engine.suggest('label', { search: 'ransom' })).map((o) => o.value), ['ransomware']);
     assert.ok((await engine.suggest('marking')).some((o) => o.value === 'TLP:RED'));
-    assert.deepEqual((await engine.suggest('author')).map((o) => o.value).sort(), ['CERT-Lumen', 'Halcyon Threat Intel', 'SOC interne (mock)']);
+    // Auteurs possibles : organisations, individus et systèmes (3 auteurs du scénario + 9 identités du catalogue)
+    const authorNames = (await engine.suggest('author')).map((o) => o.value);
+    assert.equal(authorNames.length, 12);
+    assert.ok(['CERT-Lumen', 'Halcyon Threat Intel', 'SOC interne (mock)', 'Camille Durand', 'SIEM central'].every((n) => authorNames.includes(n)));
     assert.ok((await engine.suggest('vocabulary', { category: 'report_types_ov' })).some((o) => o.value === 'malware-analysis'));
     assert.deepEqual((await engine.suggest('entity', { types: ['Malware'], search: 'quartz' })).map((o) => o.value), ['QuartzLoader']);
     console.log('ok   suggestions (libellés, marquages, auteurs, vocabulaires, entités)');

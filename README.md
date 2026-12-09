@@ -10,7 +10,7 @@ OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résu
 
 C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
 
-Version actuelle : **1.1.0** (pour OpenCTI 6.7.7 ; la 1.0.0 a été validée sur une instance, voir [CHANGELOG.md](CHANGELOG.md)).
+Version actuelle : **1.1.1** (pour OpenCTI 6.7.7 ; jeu de données du mock comparé à une instance 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
 
 ## Ce que fait l’outil
 
@@ -227,7 +227,7 @@ Chaque condition accepte `"negate": true` (exclure). Exemple, la requête de l�
 
 ### Listes proposées par l’interface
 
-- **Relations** : la liste ne montre que les relations prévues par le schéma OpenCTI entre le type cherché et le type de la sous-requête, groupées par sens. Par exemple « mode opératoire —uses→ malware » ou « malware —authored-by→ mode opératoire ». La table vient de `schemaRelationsTypesMapping` sur l’instance, sinon de la copie embarquée générée depuis le code source 6.7.7 (`npm run build:relations`).
+- **Relations** : la liste ne montre que les relations prévues par le schéma OpenCTI entre le type cherché et le type de la sous-requête, groupées par sens. Par exemple « mode opératoire —uses→ malware » ou « malware —authored-by→ mode opératoire ». La table vient de `schemaRelationsTypesMapping` sur l’instance, sinon de la copie embarquée, lue sur une instance 6.7.7 (`npm run build:relations`).
 - **Libellés, marquages, auteurs** : les valeurs sont celles qui existent en base. Elles viennent de `labels`, `markingDefinitions` et `identities`, avec recherche, comme dans l’interface d’OpenCTI.
 - **Champs à vocabulaire** (type de rapport, motivation, type de malware…) : valeurs issues de `vocabularies(category)`.
 - **Nom / alias** avec « est » : recherche parmi les entités du type courant. Une saisie libre reste possible.

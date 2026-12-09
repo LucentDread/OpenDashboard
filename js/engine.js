@@ -163,8 +163,14 @@
     }
     ... on Report { name description published report_types x_opencti_reliability }
     ... on Grouping { name description context }
-    ... on Note { note_types likelihood }
+    ... on Note { attribute_abstract note_types likelihood }
+    ... on Opinion { opinion explanation }
+    ... on ObservedData { name first_observed last_observed number_observed }
     ... on CaseIncident { name description severity priority response_types }
+    ... on CaseRfi { name description severity priority information_types }
+    ... on CaseRft { name description severity priority takedown_types }
+    ... on Feedback { name description rating }
+    ... on Task { name description due_date }
     ... on IntrusionSet { name description aliases first_seen last_seen primary_motivation secondary_motivations resource_level }
     ... on ThreatActorGroup { name description aliases first_seen last_seen threat_actor_types primary_motivation secondary_motivations resource_level sophistication roles }
     ... on ThreatActorIndividual { name description aliases first_seen last_seen threat_actor_types primary_motivation secondary_motivations resource_level sophistication roles gender marital_status eye_color hair_color }
@@ -183,6 +189,17 @@
     ... on Sector { name description x_opencti_reliability }
     ... on Organization { name description x_opencti_organization_type x_opencti_reliability }
     ... on Individual { name description x_opencti_reliability }
+    ... on System { name description x_opencti_reliability }
+    ... on SecurityPlatform { name description security_platform_type }
+    ... on Region { name description latitude longitude }
+    ... on City { name description latitude longitude }
+    ... on AdministrativeArea { name description latitude longitude }
+    ... on Position { name description latitude longitude }
+    ... on CourseOfAction { name description x_mitre_id }
+    ... on Language { name aliases }
+    ... on DataSource { name description aliases collection_layers }
+    ... on DataComponent { name description aliases }
+    ... on MalwareAnalysis { result_name product result submitted }
   `;
 
   const Q_OBJECTS = (fields) => `
@@ -402,7 +419,7 @@
     'Vulnerability', 'Incident', 'Event', 'Channel', 'Narrative', 'Language', 'Data-Component', 'Data-Source', 'Malware-Analysis',
     ...CONTAINERS, ...IDENTITIES, ...LOCATIONS, ...THREAT_ACTORS];
   // Observables (Stix-Cyber-Observable) d'OpenCTI 6.7.7
-  const SCOS = ['Software', 'IPv4-Addr', 'IPv6-Addr', 'Domain-Name', 'Hostname', 'Url', 'StixFile', 'Email-Addr', 'Email-Message', 'Autonomous-System', 'Mac-Addr', 'Windows-Registry-Key', 'Artifact', 'Directory', 'Process', 'Network-Traffic', 'User-Account', 'User-Agent', 'Mutex', 'X509-Certificate', 'Cryptocurrency-Wallet', 'Cryptographic-Key', 'Bank-Account', 'Credential', 'Payment-Card', 'Phone-Number', 'Text', 'Tracking-Number', 'Media-Content', 'Persona'];
+  const SCOS = ['Software', 'IPv4-Addr', 'IPv6-Addr', 'Domain-Name', 'Hostname', 'Url', 'StixFile', 'Email-Addr', 'Email-Message', 'Autonomous-System', 'Mac-Addr', 'Windows-Registry-Key', 'Artifact', 'Directory', 'Process', 'Network-Traffic', 'User-Account', 'User-Agent', 'Mutex', 'X509-Certificate', 'Cryptocurrency-Wallet', 'Cryptographic-Key', 'Bank-Account', 'Credential', 'Payment-Card', 'Phone-Number', 'Text', 'Tracking-Number', 'Media-Content', 'Persona', 'Email-Mime-Part-Type', 'Windows-Registry-Value-Type'];
   const TYPE_TREE = {
     'Stix-Domain-Object': SDOS, 'Stix-Cyber-Observable': SCOS, 'Stix-Core-Object': [...SDOS, ...SCOS], 'Container': CONTAINERS, 'Identity': IDENTITIES,
     'Location': LOCATIONS, 'Threat-Actor': THREAT_ACTORS,
@@ -1060,11 +1077,16 @@
   // Sert à ne proposer, dans les widgets, que les attributs du type choisi.
   const ACTOR_TYPES = ['Intrusion-Set', 'Threat-Actor-Group', 'Threat-Actor-Individual'];
   const SEEN_TYPES = [...ACTOR_TYPES, 'Campaign', 'Infrastructure', 'Incident'];
-  const ALIAS_TYPES = [...SEEN_TYPES, 'Malware', 'Tool', 'Channel', 'Narrative', 'Event'];
+  const ALIAS_TYPES = [...SEEN_TYPES, 'Malware', 'Tool', 'Channel', 'Narrative', 'Event', 'Language', 'Data-Source', 'Data-Component'];
+  const CASES = ['Case-Incident', 'Case-Rfi', 'Case-Rft'];
   const FIELD_TYPES = {
     created: SDOS, modified: SDOS, status: SDOS, confidence: SDOS,
     published: ['Report'], report_types: ['Report'], context: ['Grouping'], note_types: ['Note'], likelihood: ['Note'],
-    priority: ['Case-Incident'], response_types: ['Case-Incident'],
+    attribute_abstract: ['Note'], opinion: ['Opinion'], explanation: ['Opinion'],
+    first_observed: ['Observed-Data'], last_observed: ['Observed-Data'], number_observed: ['Observed-Data'],
+    priority: CASES, response_types: ['Case-Incident'], information_types: ['Case-Rfi'], takedown_types: ['Case-Rft'],
+    rating: ['Feedback'], due_date: ['Task'], collection_layers: ['Data-Source'], security_platform_type: ['SecurityPlatform'],
+    product: ['Malware-Analysis'], result_name: ['Malware-Analysis'], result: ['Malware-Analysis'], submitted: ['Malware-Analysis'],
     aliases: [...ALIAS_TYPES, 'Country'], first_seen: SEEN_TYPES, last_seen: SEEN_TYPES,
     primary_motivation: ACTOR_TYPES, secondary_motivations: ACTOR_TYPES, resource_level: ACTOR_TYPES,
     threat_actor_types: THREAT_ACTORS, sophistication: THREAT_ACTORS, roles: THREAT_ACTORS,
@@ -1072,13 +1094,13 @@
     malware_types: ['Malware'], is_family: ['Malware'], architecture_execution_envs: ['Malware'], implementation_languages: ['Malware'], capabilities: ['Malware'],
     tool_types: ['Tool'], tool_version: ['Tool'],
     killChainPhases: ['Attack-Pattern', 'Malware', 'Tool', 'Indicator', 'Infrastructure'],
-    x_mitre_id: ['Attack-Pattern'], x_mitre_platforms: ['Attack-Pattern', 'Indicator'],
+    x_mitre_id: ['Attack-Pattern', 'Course-Of-Action'], x_mitre_platforms: ['Attack-Pattern', 'Indicator'],
     x_opencti_cvss_base_score: ['Vulnerability'], x_opencti_cvss_base_severity: ['Vulnerability'], x_opencti_cvss_v4_base_severity: ['Vulnerability'],
     x_opencti_cisa_kev: ['Vulnerability'], x_opencti_cwe: ['Vulnerability'],
     pattern_type: ['Indicator'], indicator_types: ['Indicator'], x_opencti_main_observable_type: ['Indicator'], x_opencti_detection: ['Indicator'],
-    infrastructure_types: ['Infrastructure'], incident_type: ['Incident'], severity: ['Incident', 'Case-Incident'], source: ['Incident'],
+    infrastructure_types: ['Infrastructure'], incident_type: ['Incident'], severity: ['Incident', ...CASES], source: ['Incident'],
     channel_types: ['Channel'], narrative_types: ['Narrative'], event_types: ['Event'],
-    x_opencti_organization_type: ['Organization'], x_opencti_reliability: ['Organization', 'Individual', 'Sector', 'Report'],
+    x_opencti_organization_type: ['Organization'], x_opencti_reliability: ['Organization', 'Individual', 'System', 'Sector', 'Report'],
     observable_value: SCOS, x_opencti_score: [...SCOS, 'Indicator'],
     vendor: ['Software'], version: ['Software'], cpe: ['Software'], x_opencti_product: ['Software'], languages: ['Software'],
     mime_type: ['StixFile'], rir: ['Autonomous-System'], account_type: ['User-Account'],
@@ -1125,8 +1147,13 @@
     context: field('context', ['Grouping']),
     note_types: field('note_types', ['Note']),
     likelihood: { label: L('likelihood'), types: ['Note'], get: (n) => bucket(n.likelihood) },
-    priority: field('priority', ['Case-Incident']),
+    priority: field('priority', CASES, none('(n/a)')),
     response_types: field('response_types', ['Case-Incident']),
+    information_types: field('information_types', ['Case-Rfi']),
+    takedown_types: field('takedown_types', ['Case-Rft']),
+    opinion: field('opinion', ['Opinion'], none('(n/a)')),
+    rating: field('rating', ['Feedback'], none('(n/a)')),
+    number_observed: { label: L('number_observed'), types: ['Observed-Data'], get: (n) => bucket(n.number_observed, 10) },
     // Menaces
     motivation: field('primary_motivation', ACTORS, none('(aucune)')),
     secondary_motivations: field('secondary_motivations', ACTORS, none('(aucune)')),
@@ -1157,14 +1184,18 @@
     detection: field('x_opencti_detection', ['Indicator'], yesNo),
     infrastructure_types: field('infrastructure_types', ['Infrastructure']),
     incident_type: field('incident_type', ['Incident'], none('(n/a)')),
-    severity: field('severity', ['Incident', 'Case-Incident'], none('(n/a)')),
+    severity: field('severity', ['Incident', ...CASES], none('(n/a)')),
     source: field('source', ['Incident'], none('(n/a)')),
     channel_types: field('channel_types', ['Channel']),
     narrative_types: field('narrative_types', ['Narrative']),
     event_types: field('event_types', ['Event']),
     // Identités
     organization_type: field('x_opencti_organization_type', ['Organization'], none('(n/a)')),
-    reliability: field('x_opencti_reliability', ['Organization', 'Individual', 'Sector', 'Report'], none('(n/a)')),
+    reliability: field('x_opencti_reliability', ['Organization', 'Individual', 'System', 'Sector', 'Report'], none('(n/a)')),
+    security_platform_type: field('security_platform_type', ['SecurityPlatform'], none('(n/a)')),
+    collection_layers: field('collection_layers', ['Data-Source']),
+    analysis_result: field('result', ['Malware-Analysis'], none('(n/a)')),
+    analysis_product: field('product', ['Malware-Analysis'], none('(n/a)')),
     // Observables
     vendor: field('vendor', ['Software']),
     version: field('version', ['Software'], none('(n/a)')),
