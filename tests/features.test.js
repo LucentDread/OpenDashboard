@@ -79,22 +79,22 @@ async function main() {
     const none = { time: { mode: 'none' } };
     const all = (await engine.run(sw)).items;
     const n = await OD.widgets.compute({ type: 'number', dataSelection: [{ query: sw }], params: { ...none, measure: m } }, { engine });
-    assert.equal(n.count, 7);
+    assert.equal(n.count, 10); // 7 liens du scénario + 3 logiciels du catalogue (Ivanti, Fortinet, Microsoft)
     assert.equal(n.results, all.length);
-    // logiciels ayant au moins une vulnérabilité : 6 (OpenSSL n'en a pas)
+    // logiciels ayant au moins une vulnérabilité : 9 (OpenSSL n'en a pas)
     const counts = await engine.linkCounts(all.map((x) => x.id), { relationship: ['has'], targetTypes: ['Vulnerability'] });
-    assert.equal([...counts.values()].filter((v) => v > 0).length, 6);
+    assert.equal([...counts.values()].filter((v) => v > 0).length, 9);
     // répartition par éditeur, pondérée par les liens
     const d = await OD.widgets.compute({ type: 'distribution-list', dataSelection: [{ query: sw }], params: { ...none, attribute: 'vendor', measure: m } }, { engine });
-    assert.equal(d.groups.reduce((s, g) => s + g.count, 0), 7);
-    assert.equal(d.total, 7);
-    assert.deepEqual(Object.fromEntries(d.groups.map((g) => [g.key, g.count])), { Apache: 2, VMware: 2, Citrix: 1, Progress: 1, 'Palo Alto Networks': 1 });
+    assert.equal(d.groups.reduce((s, g) => s + g.count, 0), 10);
+    assert.equal(d.total, 10);
+    assert.deepEqual(Object.fromEntries(d.groups.map((g) => [g.key, g.count])), { Apache: 2, VMware: 2, Citrix: 1, Progress: 1, 'Palo Alto Networks': 1, Ivanti: 1, Fortinet: 1, Microsoft: 1 });
     // une barre par vulnérabilité : nombre de liens (et non de logiciels) — ici identiques
     const v = await OD.widgets.compute({ type: 'distribution-list', dataSelection: [{ query: sw }], params: { ...none, attribute: 'related', related: { relationship: ['has'], direction: 'out', targetType: 'Vulnerability' }, measure: m } }, { engine });
     assert.equal(v.groups.find((g) => g.key === 'CVE-2021-44228').count, 3);
     // série temporelle : la somme des barres = nombre de liens
     const ts = await OD.widgets.compute({ type: 'vertical-bar', dataSelection: [{ label: 'S', query: sw }], params: { ...none, dateField: 'created_at', interval: 'year', measure: m } }, { engine });
-    assert.equal(ts.series[0].values.reduce((s, x) => s + x, 0), 7);
+    assert.equal(ts.series[0].values.reduce((s, x) => s + x, 0), 10);
     // sans mesure : on compte les logiciels
     assert.equal((await OD.widgets.compute({ type: 'number', dataSelection: [{ query: sw }], params: none }, { engine })).count, all.length);
   });

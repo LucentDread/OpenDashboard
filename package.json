@@ -1,6 +1,6 @@
 {
   "name": "opendashboard",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "Requêtes en profondeur et widgets pour OpenCTI 6.7.x (POC)",
   "scripts": {
@@ -10,7 +10,8 @@
     "build:vendor": "NODE_PATH=./node_modules esbuild tools/graphql-entry.js --bundle --minify --format=iife --global-name=graphql --platform=browser --define:process.env.NODE_ENV='\"production\"' --legal-comments=inline --main-fields=main --outfile=vendor/graphql-16.9.0.min.js",
     "build:fonts": "node tools/vendor-fonts.js",
     "build:world": "node tools/gen-world.js",
-    "build:relations": "python3 tools/gen-relations.py 6.7.7",
+    "build:relations": "node tools/gen-relations.js",
+    "build:mock-schema": "node tools/gen-mock-schema.js 6.7.7",
     "package": "node tools/package.js",
     "start": "node tools/serve.js"
   },

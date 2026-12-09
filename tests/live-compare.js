@@ -128,6 +128,7 @@ async function main() {
     try {
       const [m, l] = await Promise.all([fn(mock, 'mock'), fn(live, 'live')]);
       const d = diff(m, l);
+      if (process.env.DUMP) fs.writeFileSync(path.join(process.env.DUMP, `${label.replace(/[^\w-]+/g, '_').slice(0, 60)}.json`), JSON.stringify({ mock: m, live: l }, null, 1));
       results.push({ group, label, ok: !d.length, known: d.length ? known : null, diffs: d });
       if (verbose && d.length) console.log(util.inspect({ mock: m, live: l }, { depth: 6, colors: true }));
     } catch (e) {
@@ -138,22 +139,73 @@ async function main() {
   const about = await live.t.request('{ about { version } }');
   console.log(`Instance : ${URL_} (OpenCTI ${about.about.version})\n`);
 
-  // 1. Données : chaque entité du mock existe sur l'instance avec les mêmes attributs.
-  const TYPES = ['Report', 'Grouping', 'Intrusion-Set', 'Threat-Actor-Group', 'Campaign', 'Malware', 'Tool', 'Attack-Pattern', 'Vulnerability', 'Country', 'Sector', 'Organization'];
-  for (const type of TYPES) {
-    await check('Données', `${type} : entités et attributs`, async (e) => {
-      const { items } = await e.run({ type });
-      const views = items.map(entityView);
-      // Clé : nom (+ date de publication pour les rapports, plusieurs rapports ont le même nom)
-      return Object.fromEntries(views.map((v) => [`${v.name}${v.published ? ` @${v.published.slice(0, 10)}` : ''}`, v]));
-    }, { known: type === 'Organization' ? 'OpenCTI crée aussi l’organisation de la plateforme' : null });
+  // 1. Données : pour chaque type, tous les attributs que l'instance expose (scalaires, listes,
+  // auteur, libellés, marquages, phases de kill chain, empreintes), par la même requête des deux côtés.
+  // modified : OpenCTI le fixe lui-même (date du chargement), comme created_at
+  const PLATFORM = new Set(['modified', 'isUser', 'id', 'standard_id', 'internal_id', 'created_at', 'updated_at', 'x_opencti_stix_ids', 'spec_version', 'is_inferred',
+    'parent_types', 'base_type', 'entity_type', 'refreshed_at', 'creators', 'workflowEnabled', 'draftVersion', 'x_opencti_modified_at',
+    'decay_base_score_date', 'decay_applied_rule', 'decay_history', 'x_opencti_workflow_id', 'authorized_authorities', 'toStix',
+    'currentUserAccessRight', 'deleteWithElementsCount', 'numberOfConnectedElement', 'x_opencti_graph_data', 'lang', 'revoked',
+    'containersNumber', 'x_opencti_request_access', 'default_hidden_types', 'isSubAttackPattern', 'isSubSector', 'isSubNarrative',
+    'content_mapping', 'x_opencti_inferences', 'importFiles', 'x_opencti_files', 'filesFromTemplate', 'fintelTemplates', 'contentsFromTemplate',
+    'observable_value', 'opinions_metrics', 'objectAssignee', 'objectParticipant', 'avatar', 'x_opencti_firstname', 'x_opencti_lastname',
+    'decay_base_score', 'authorized_members_activation_date', 'restricted_members', 'x_opencti_order']);
+  const unwrap = (t) => { while (t.ofType) t = t.ofType; return t; };
+  const fieldsOf = async (type) => {
+    const d = await live.t.request(`query($n: String!) { __type(name: $n) { fields { name args { name } type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } }`, { n: type.replace(/-/g, '') });
+    const out = [];
+    d.__type.fields.forEach((f) => {
+      if (PLATFORM.has(f.name) || f.args.some((a) => !['first'].includes(a.name))) return;
+      const t = unwrap(f.type);
+      if (t.kind === 'SCALAR' || t.kind === 'ENUM') out.push(f.name);
+      else if (f.name === 'hashes') out.push('hashes { algorithm hash }');
+      else if (f.name === 'killChainPhases') out.push('killChainPhases { phase_name }');
+      else if (f.name === 'createdBy') out.push('createdBy { name }');
+      else if (f.name === 'objectLabel') out.push('objectLabel { value }');
+      else if (f.name === 'objectMarking') out.push('objectMarking { definition }');
+      else if (f.name === 'dataSource') out.push('dataSource { name }');
+      else if (f.name === 'objects') out.push('objects(first: 500) { edges { node { ... on StixCoreObject { representative { main } } ... on StixCoreRelationship { relationship_type } } } }');
+    });
+    return out;
+  };
+  const norm = (v) => {
+    if (Array.isArray(v)) {
+      const m = v.map(norm);
+      return m.every((x) => typeof x !== 'object' || x === null) ? m.slice().sort() : m.map((x) => JSON.stringify(x)).sort();
+    }
+    if (v && typeof v === 'object') {
+      if (v.edges) return norm(v.edges.map((x) => x.node.representative?.main || `relation ${x.node.relationship_type}`));
+      if ('algorithm' in v) return `${v.algorithm}=${v.hash}`;
+      const ks = Object.keys(v);
+      return ks.length === 1 ? v[ks[0]] : v;
+    }
+    return v === '' ? null : v;
+  };
+  const normList = (v) => { const n = norm(v); return Array.isArray(n) && !n.length ? null : n; };
+  for (const type of OD.mockData.TYPES) {
+    const fields = await fieldsOf(type);
+    await check('Données', `${type} : objets et tous leurs attributs`, async (e) => {
+      const q = `query($first: Int, $after: ID) { stixCoreObjects(types: ["${type}"], first: $first, after: $after) {
+        edges { node { representative { main } ... on ${type.replace(/-/g, '')} { ${fields.join(' ')} } } } pageInfo { endCursor hasNextPage globalCount } } }`;
+      const list = await e.fetchAll(q, 'stixCoreObjects', {}, e.newCtx ? e.newCtx() : { requests: 0 }, type);
+      return Object.fromEntries(list.map((n) => {
+        const v = Object.fromEntries(Object.entries(n).filter(([k]) => k !== 'representative').map(([k, x]) => [k, normList(x)]));
+        // Clé : nom affiché (+ date de publication : plusieurs rapports ont le même nom ; + contenu des parties MIME, toutes « Unknown »)
+        return [`${n.representative.main}${n.published ? ` @${n.published.slice(0, 10)}` : ''}${n.representative.main === 'Unknown' ? ` ${n.body || ''}` : ''}`, v];
+      }));
+    }, { known: type === 'Organization' ? 'OpenCTI crée aussi l’organisation de la plateforme' : type === 'Individual' ? 'OpenCTI crée l’individu de l’administrateur' : null });
   }
-  await check('Données', 'relations (type, source, cible)', async (e) => {
+  await check('Données', 'relations : extrémités, dates (sauf modified), confiance, description, auteur, marquages, phases', async (e) => {
+    const end = '... on StixCoreObject { representative { main } } ... on StixCoreRelationship { relationship_type from { ... on StixCoreObject { representative { main } } } }';
     const q = `query($first: Int, $after: ID) { stixCoreRelationships(first: $first, after: $after) {
-      edges { node { relationship_type confidence created from { ... on StixCoreObject { representative { main } } } to { ... on StixCoreObject { representative { main } } } } }
+      edges { node { relationship_type confidence created modified start_time stop_time description createdBy { name } objectLabel { value } objectMarking { definition } killChainPhases { phase_name }
+        from { ${end} } to { ${end} } } }
       pageInfo { endCursor hasNextPage globalCount } } }`;
     const list = await e.fetchAll(q, 'stixCoreRelationships', {}, e.newCtx ? e.newCtx() : { requests: 0 }, 'relations');
-    return list.map((r) => `${r.from?.representative?.main} -${r.relationship_type}-> ${r.to?.representative?.main} (c${r.confidence}, ${r.created?.slice(0, 10)})`).sort();
+    const side = (x) => (x ? x.representative?.main || `[${x.from?.representative?.main} ${x.relationship_type}]` : null);
+    return list.map((r) => [`${side(r.from)} -${r.relationship_type}-> ${side(r.to)}`, r.confidence, r.created, r.start_time, r.stop_time, r.description,
+      r.createdBy?.name, norm(r.objectLabel).join(','), norm(r.objectMarking).join(','), norm(r.killChainPhases).join(',')]
+      .map((x) => (typeof x === 'string' && /^\d{4}-\d\d-\d\dT/.test(x) ? new Date(x).toISOString() : x)).join(' | ')).sort();
   });
 
   // 2. Requêtes d'exemple de l'explorateur
@@ -218,7 +270,7 @@ async function main() {
     if (r.known && !r.error) known++; else fail++;
     console.log(`  ${r.error ? 'ERREUR' : r.known ? 'connu ' : 'ÉCART '} ${r.label}${r.known ? `  [${r.known}]` : ''}`);
     if (r.error) console.log(`        ${r.error}`);
-    (r.diffs || []).slice(0, 8).forEach((x) => console.log(`        ${x.length > 300 ? `${x.slice(0, 300)}…` : x}`));
+    (r.diffs || []).slice(0, process.env.ALL ? 1e6 : 8).forEach((x) => console.log(`        ${x.length > 300 ? `${x.slice(0, 300)}…` : x}`));
     if (r.diffs && r.diffs.length > 8) console.log(`        … ${r.diffs.length - 8} autres écarts`);
   }
   console.log(`\n${ok} identiques, ${known} écarts connus, ${fail} écarts ou erreurs inattendus (${results.length} vérifications)`);
