@@ -10,7 +10,7 @@ OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résu
 
 C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
 
-Version actuelle : **1.0.0** (validée sur une instance OpenCTI 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
+Version actuelle : **1.1.0** (pour OpenCTI 6.7.7 ; la 1.0.0 a été validée sur une instance, voir [CHANGELOG.md](CHANGELOG.md)).
 
 ## Ce que fait l’outil
 
@@ -37,10 +37,10 @@ Il n’y a **rien à installer** pour l’utiliser : pas de `npm install`, pas d
 
 ### 1. Récupérer la release
 
-Télécharger `opendashboard-1.0.0.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
+Télécharger `opendashboard-1.1.0.zip` (ou `.tar.gz`) depuis la page [Releases](../../releases) du dépôt, puis le copier sur la machine cible. L’archive ne contient que les fichiers utiles :
 
 ```
-opendashboard-1.0.0/
+opendashboard-1.1.0/
   index.html        la page
   config.js         réglages par défaut du déploiement (à adapter)
   js/  vendor/      scripts, polices, fond de carte, graphql-js (mock)
@@ -48,7 +48,7 @@ opendashboard-1.0.0/
   README.md  CHANGELOG.md
 ```
 
-Le contenu de l’archive est identique au dépôt au tag `v1.0.0` ; un `git clone` puis `git checkout v1.0.0` convient aussi.
+Le contenu de l’archive est identique au dépôt au tag `v1.1.0` ; un `git clone` puis `git checkout v1.1.0` convient aussi.
 
 ### 2. Choisir comment servir la page
 

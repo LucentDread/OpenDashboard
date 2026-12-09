@@ -1,6 +1,6 @@
 # Changements
 
-## Non publié
+## 1.1.0 — 2026-12-09
 
 ### Tableaux enregistrés sur le serveur
 - **Plus rien dans le navigateur** : les tableaux sont enregistrés par `tools/serve.js` (`/api/dashboards`, fichier `data/dashboards.json`, option `--dashboards`), sous le compte OpenCTI de l’utilisateur (identifié par son jeton). Chacun les retrouve depuis n’importe quel poste.
