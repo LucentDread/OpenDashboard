@@ -39,13 +39,25 @@
  *                                                      (rapport, grouping…) résultat de la sous-requête
  *   { "contains": Requête }                            (conteneurs) contient un résultat de la sous-requête
  *   { "ids": ["…"] }                                   identifiants explicites
+ *   { "killChainPhase": ["initial-access"] }           phase de kill chain (par nom, résolue en id)
  *   Toute condition accepte "negate": true pour les clés à base d'ids.
+ *
+ * Relations : { "type": "stix-core-relationship", "where": Condition? } cherche les relations
+ * elles-mêmes (page Relations d'OpenCTI). Conditions propres aux relations :
+ *   { "relationshipType": ["uses", "targets"] }        type de relation
+ *   { "from": Requête }  { "to": Requête }  { "fromOrTo": Requête }
+ *        source, cible, ou l'une des deux extrémités : résultat d'une sous-requête ; sans
+ *        condition, seul le type est envoyé (fromTypes, toTypes, elementWithTargetTypes).
+ * plus les attributs (start_time, stop_time, confidence, created, description…), libellés,
+ * marquages, auteur, phase de kill chain et « contenu dans » (conteneurs qui citent la relation).
+ * Une sous-requête de relations sert aussi aux conteneurs : { "contains": { "type": "stix-core-relationship", … } }.
  */
 (function (root) {
   'use strict';
   const OD = (root.OD = root.OD || {});
   if (!OD.LABELS && typeof require === 'function') require('./labels.js');
-  const L = (k) => OD.LABELS.label(k);
+  if (!OD.filterKeys && typeof require === 'function') require('./opencti-filters.js');
+  const L = (k, t) => OD.LABELS.label(k, t);
 
   const NONE = '00000000-0000-0000-0000-000000000000';
 
@@ -216,10 +228,36 @@
         edges { node {
           id entity_type representative { main }
           objects(types: $objectTypes, first: $objectsFirst) {
-            edges { node { ... on StixCoreObject { id entity_type } } }
+            edges { node { ... on StixCoreObject { id entity_type } ... on StixCoreRelationship { id entity_type } } }
             pageInfo { endCursor hasNextPage globalCount }
           }
         } }
+        pageInfo { endCursor hasNextPage globalCount }
+      }
+    }`;
+
+  // ---------------------------------------------------------------------------
+  // Relations comme résultat (page Relations d'OpenCTI)
+  // ---------------------------------------------------------------------------
+  const REL = 'stix-core-relationship';
+  const isRelQuery = (q) => asList(q && q.type).includes(REL);
+  // Extrémité d'une relation : une entité, un observable, ou une autre relation
+  const REL_END = '... on StixCoreObject { id entity_type representative { main } } ... on StixCoreRelationship { id entity_type relationship_type representative { main } }';
+  const REL_FIELDS = `
+    id standard_id entity_type parent_types relationship_type created_at updated_at
+    created modified confidence start_time stop_time description
+    representative { main secondary }
+    createdBy { id name entity_type }
+    objectLabel { id value color }
+    objectMarking { id definition definition_type x_opencti_color }
+    killChainPhases { id phase_name kill_chain_name }
+    from { ${REL_END} }
+    to { ${REL_END} }
+  `;
+  const Q_RELS = (fields) => `
+    query ODStixCoreRelationshipsList($filters: FilterGroup, $search: String, $first: Int, $after: ID) {
+      stixCoreRelationships(filters: $filters, search: $search, first: $first, after: $after) {
+        edges { node { ${fields} } }
         pageInfo { endCursor hasNextPage globalCount }
       }
     }`;
@@ -229,7 +267,7 @@
       container(id: $id) {
         id
         objects(types: $objectTypes, first: $first, after: $after) {
-          edges { node { ... on StixCoreObject { id entity_type } } }
+          edges { node { ... on StixCoreObject { id entity_type } ... on StixCoreRelationship { id entity_type } } }
           pageInfo { endCursor hasNextPage globalCount }
         }
       }
@@ -307,6 +345,9 @@
     }`;
   const Q_ENTITY = `
     query ODEntity($id: String!) { stixCoreObject(id: $id) { ${DISPLAY_FIELDS} ... on Report { content } ... on Grouping { content } } }`;
+  // Fiche d'une relation (vue d'ensemble d'une relation dans OpenCTI)
+  const Q_RELATION = `
+    query ODRelation($id: String!) { stixCoreRelationship(id: $id) { ${REL_FIELDS} } }`;
   const Q_ENTITY_RELS = `
     query ODEntityRelationships($fromOrToId: [String], $first: Int) {
       stixCoreRelationships(fromOrToId: $fromOrToId, first: $first) {
@@ -336,6 +377,7 @@
     marking: { field: 'definition', filterKey: 'objectMarking', label: 'Marquages', one: 'marquage', props: ['type', 'color', 'level'] },
     status: { field: 'name', filterKey: 'workflow_id', label: 'Statuts', one: 'statut', props: ['color'] },
     author: { field: 'name', filterKey: 'createdBy', label: 'Auteurs', one: 'auteur', props: ['type'] },
+    killChainPhase: { field: 'phase_name', filterKey: 'killChainPhases', label: 'Phases de kill chain', one: 'phase de kill chain', props: [] },
   };
   const normColor = (c) => String(c || '').trim().toLowerCase().replace(/^#?/, '#');
   /**
@@ -386,6 +428,8 @@
       stixCoreObjects(search: $search, first: $first, types: $types) { edges { node { id entity_type representative { main } } } } }`,
     status: `query ODSuggestStatus($search: String, $first: Int) {
       statusTemplates(search: $search, first: $first, orderBy: name, orderMode: asc) { edges { node { id name color } } } }`,
+    killChainPhase: `query ODSuggestKillChainPhases($search: String, $first: Int) {
+      killChainPhases(search: $search, first: $first) { edges { node { id phase_name kill_chain_name x_opencti_order } } } }`,
     vocabulary: `query ODSuggestVocabulary($search: String, $first: Int, $category: VocabularyCategory) {
       vocabularies(search: $search, first: $first, category: $category) { edges { node { id name description usages } } } }`,
   };
@@ -395,6 +439,11 @@
   const Q_STATUS_TEMPLATES = `
     query ODStatusTemplates($first: Int) {
       statusTemplates(first: $first) { edges { node { id name color } } }
+    }`;
+
+  const Q_KILL_CHAIN_PHASES = `
+    query ODKillChainPhases($first: Int) {
+      killChainPhases(first: $first) { edges { node { id phase_name kill_chain_name x_opencti_order } } }
     }`;
 
   const Q_MARKINGS = `
@@ -407,6 +456,10 @@
   // ---------------------------------------------------------------------------
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const fg = (mode, filters = [], filterGroups = []) => ({ mode, filters, filterGroups });
+  /** Une condition (ou un groupe) contient-elle au moins un critère ? */
+  const hasConds = (w) => !!w && (Array.isArray(w.all) || Array.isArray(w.any) ? (w.all || w.any).some(hasConds) : Object.keys(w).length > 0);
+  /** Sous-requête réduite à un type (ni condition ni mot-clé) : envoyée telle quelle (fromTypes…). */
+  const plainQuery = (q) => !q.search && !hasConds(q.where) && !isRelQuery(q);
 
   // ---------------------------------------------------------------------------
   // Types abstraits → types concrets (pour croiser avec la table des relations)
@@ -438,7 +491,7 @@
   }
 
   function describeQuery(q) {
-    const t = asList(q.type).join(' | ') || 'Entités';
+    const t = isRelQuery(q) ? 'Relations' : asList(q.type).join(' | ') || 'Entités';
     if (!q.where) return q.search ? `${t} « ${q.search} »` : t;
     const d = describeCond(q.where);
     return `${t} où ${d.length > 90 ? `${d.slice(0, 89)}…` : d}`;
@@ -457,6 +510,11 @@
     if (c.containedIn) return `contenu dans [${describeQuery(c.containedIn)}]`;
     if (c.contains) return `contient [${describeQuery(c.contains)}]`;
     if (c.ids) return `ids (${asList(c.ids).length})`;
+    if (c.killChainPhase) return `phase ${asList(c.killChainPhase).join(', ')}`;
+    if (c.relationshipType) return `type ${asList(c.relationshipType).join(', ')}`;
+    if (c.from) return `source [${describeQuery(c.from)}]`;
+    if (c.to) return `cible [${describeQuery(c.to)}]`;
+    if (c.fromOrTo) return `extrémité [${describeQuery(c.fromOrTo)}]`;
     return JSON.stringify(c);
   }
 
@@ -485,8 +543,10 @@
       const types = asList(query.type);
       const filters = await this.compileWhere(query.where, ctx, types);
       const step = this.step(ctx, 'final', `Requête finale : ${describeQuery(query)}`);
-      const items = await this.fetchAll(Q_OBJECTS(fields || DISPLAY_FIELDS), 'stixCoreObjects',
-        { types: types.length ? types : null, filters, search: query.search || null }, ctx, 'Résultat final');
+      const items = isRelQuery(query)
+        ? await this.fetchAll(Q_RELS(fields || REL_FIELDS), 'stixCoreRelationships', { filters, search: query.search || null }, ctx, 'Résultat final (relations)')
+        : await this.fetchAll(Q_OBJECTS(fields || DISPLAY_FIELDS), 'stixCoreObjects',
+          { types: types.length ? types : null, filters, search: query.search || null }, ctx, 'Résultat final');
       this.done(ctx, step, items.length);
       return {
         items,
@@ -543,8 +603,10 @@
       const types = asList(query.type);
       const filters = await this.compileWhere(query.where, ctx, types);
       const s = this.step(ctx, 'sub', `Sous-requête : ${describeQuery(query)}`);
-      const nodes = await this.fetchAll(Q_OBJECTS('id entity_type representative { main }'), 'stixCoreObjects',
-        { types: types.length ? types : null, filters, search: query.search || null }, ctx, `Sous-requête ${describeQuery(query)}`);
+      const nodes = isRelQuery(query)
+        ? await this.fetchAll(Q_RELS('id entity_type representative { main }'), 'stixCoreRelationships', { filters, search: query.search || null }, ctx, `Sous-requête ${describeQuery(query)}`)
+        : await this.fetchAll(Q_OBJECTS('id entity_type representative { main }'), 'stixCoreObjects',
+          { types: types.length ? types : null, filters, search: query.search || null }, ctx, `Sous-requête ${describeQuery(query)}`);
       const ids = nodes.map((n) => n.id);
       s.sample = nodes.slice(0, 6).map((n) => n.representative?.main);
       this.done(ctx, s, ids.length, ids.length >= this.options.maxItems ? 'tronqué' : ids.length === 0 ? 'aucun résultat' : null);
@@ -624,6 +686,27 @@
 
       if (c.ids) return { filter: this.idFilter('ids', asList(c.ids), c.negate) };
 
+      // Relations : type de relation
+      if (c.relationshipType !== undefined) {
+        const v = asList(c.relationshipType).filter(Boolean);
+        if (!v.length) return { group: fg('and') };
+        return { filter: { key: ['relationship_type'], values: v, operator: c.negate ? 'not_eq' : 'eq', mode: c.negate ? 'and' : 'or' } };
+      }
+      // Relations : source, cible, l'une ou l'autre. Sans condition sur l'extrémité, seul son type
+      // est envoyé (fromTypes…) ; sinon la sous-requête est résolue en identifiants (fromId…).
+      for (const [end, typeKey, idKey] of [['from', 'fromTypes', 'fromId'], ['to', 'toTypes', 'toId'], ['fromOrTo', 'elementWithTargetTypes', 'fromOrToId']]) {
+        if (!c[end]) continue;
+        const q = c[end];
+        const neg = { operator: c.negate ? 'not_eq' : 'eq', mode: c.negate ? 'and' : 'or' };
+        if (plainQuery(q)) {
+          const t = asList(q.type).filter((x) => x && x !== 'Stix-Core-Object');
+          if (!t.length) return { group: fg('and') };
+          return { filter: { key: [typeKey], values: t, ...neg } };
+        }
+        const ids = await this.resolveIds(q, ctx);
+        return { filter: { key: [idKey], values: ids.length ? ids : [NONE], ...neg } };
+      }
+
       if (c.contains) {
         const ids = await this.resolveIds(c.contains, ctx);
         return { filter: this.idFilter('objects', ids, c.negate) };
@@ -650,7 +733,7 @@
       }
 
       if (c.containedIn) {
-        const ids = await this.containerObjects(c.containedIn, types, ctx);
+        const ids = await this.containerObjects(c.containedIn, types.includes(REL) ? [REL] : types, ctx);
         return { filter: this.idFilter('ids', ids, c.negate) };
       }
 
@@ -704,6 +787,10 @@
         const data = await this.gql(ctx, Q_STATUS_TEMPLATES, { first: 500 }, 'Résolution statuts');
         return data.statusTemplates.edges.map((e) => e.node);
       }
+      if (kind === 'killChainPhase') {
+        const data = await this.gql(ctx, Q_KILL_CHAIN_PHASES, { first: 500 }, 'Résolution phases de kill chain');
+        return data.killChainPhases.edges.map((e) => e.node);
+      }
       const q = kind === 'label' ? Q_LABELS : Q_MARKINGS;
       const filters = byName ? fg('and', [{ key: [N.field], values: byName.names, operator: byName.match, mode: 'or' }]) : null;
       const data = await this.gql(ctx, q, { first: 5000, filters }, `Résolution ${N.label.toLowerCase()}`);
@@ -755,7 +842,6 @@
      * → identifiants des relations, filtrés ensuite sur « objects » du conteneur.
      */
     async citedRelations(r, ctx) {
-      const hasConds = (w) => !!w && (Array.isArray(w.all) || Array.isArray(w.any) ? (w.all || w.any).some(hasConds) : Object.keys(w).length > 0);
       const plain = (q) => !q.search && !hasConds(q.where);
       const endOf = async (q) => {
         if (!q) return { ids: null, types: null };
@@ -974,15 +1060,21 @@
       return (data.stixCoreObjectsDistribution || []).filter(Boolean).map((d) => ({ key: d.label, count: d.value }));
     }
 
-    /** Fiche d'une entité : attributs, relations, conteneurs. */
+    /**
+     * Fiche d'une entité : attributs, relations, conteneurs. L'identifiant peut être celui
+     * d'une relation : entity est alors la relation (avec from / to), isRelation = true,
+     * et relationships les relations dont elle est une extrémité.
+     */
     async entityDetail(id) {
       const [obj, rels, conts] = await Promise.all([
-        this.t.request(Q_ENTITY, { id }, 'Fiche entité'),
+        this.t.request(Q_ENTITY, { id }, 'Fiche entité').then(async (d) => (d.stixCoreObject ? d
+          : { stixCoreObject: (await this.t.request(Q_RELATION, { id }, 'Fiche relation')).stixCoreRelationship })),
         this.t.request(Q_ENTITY_RELS, { fromOrToId: [id], first: 300 }, 'Fiche entité : relations'),
         this.t.request(Q_ENTITY_CONTAINERS, { filters: fg('and', [{ key: ['objects'], values: [id], operator: 'eq', mode: 'or' }]), first: 100 }, 'Fiche entité : conteneurs'),
       ]);
       return {
         entity: obj.stixCoreObject,
+        isRelation: !!(obj.stixCoreObject && obj.stixCoreObject.relationship_type),
         relationships: rels.stixCoreRelationships.edges.map((e) => e.node),
         relCount: rels.stixCoreRelationships.pageInfo.globalCount,
         containers: conts.containers.edges.map((e) => e.node),
@@ -1002,7 +1094,7 @@
       if (this._suggest.has(key)) return this._suggest.get(key);
       // Marquages et statuts : peu nombreux, et la recherche serveur n'est pas fiable sur
       // markingDefinitions → on lit tout et on filtre ici.
-      const local = kind === 'marking' || kind === 'status';
+      const local = kind === 'marking' || kind === 'status' || kind === 'killChainPhase';
       const vars = { search: local ? null : search || null, first: kind === 'vocabulary' ? 200 : local ? 500 : 50 };
       if (kind === 'author') vars.types = ['Organization', 'Individual', 'System'];
       if (kind === 'entity') { vars.types = types && types.length ? types : null; vars.first = 30; }
@@ -1013,6 +1105,7 @@
         label: (n) => ({ value: n.value, label: n.value, color: n.color }),
         marking: (n) => ({ value: n.definition, label: n.definition, color: n.x_opencti_color }),
         status: (n) => ({ value: n.name, label: n.name, color: n.color }),
+        killChainPhase: (n) => ({ value: n.phase_name, label: n.phase_name, hint: n.kill_chain_name }),
         author: (n) => ({ value: n.name, label: n.name, hint: n.entity_type }),
         entity: (n) => ({ value: n.representative?.main, label: n.representative?.main, hint: n.entity_type }),
         vocabulary: (n) => ({ value: n.name, label: n.name, hint: n.usages ? `${n.usages} usage${n.usages > 1 ? 's' : ''}` : null }),
@@ -1079,8 +1172,10 @@
   const SEEN_TYPES = [...ACTOR_TYPES, 'Campaign', 'Infrastructure', 'Incident'];
   const ALIAS_TYPES = [...SEEN_TYPES, 'Malware', 'Tool', 'Channel', 'Narrative', 'Event', 'Language', 'Data-Source', 'Data-Component'];
   const CASES = ['Case-Incident', 'Case-Rfi', 'Case-Rft'];
+  const SDOS_REL = [...SDOS, REL];
   const FIELD_TYPES = {
-    created: SDOS, modified: SDOS, status: SDOS, confidence: SDOS,
+    created: SDOS_REL, modified: SDOS_REL, status: SDOS, confidence: SDOS_REL,
+    relationship_type: [REL], from: [REL], to: [REL], start_time: ['Event', REL], stop_time: ['Event', REL],
     published: ['Report'], report_types: ['Report'], context: ['Grouping'], note_types: ['Note'], likelihood: ['Note'],
     attribute_abstract: ['Note'], opinion: ['Opinion'], explanation: ['Opinion'],
     first_observed: ['Observed-Data'], last_observed: ['Observed-Data'], number_observed: ['Observed-Data'],
@@ -1093,7 +1188,7 @@
     gender: ['Threat-Actor-Individual'], marital_status: ['Threat-Actor-Individual'], eye_color: ['Threat-Actor-Individual'], hair_color: ['Threat-Actor-Individual'],
     malware_types: ['Malware'], is_family: ['Malware'], architecture_execution_envs: ['Malware'], implementation_languages: ['Malware'], capabilities: ['Malware'],
     tool_types: ['Tool'], tool_version: ['Tool'],
-    killChainPhases: ['Attack-Pattern', 'Malware', 'Tool', 'Indicator', 'Infrastructure'],
+    killChainPhases: ['Attack-Pattern', 'Malware', 'Tool', 'Indicator', 'Infrastructure', REL],
     x_mitre_id: ['Attack-Pattern', 'Course-Of-Action'], x_mitre_platforms: ['Attack-Pattern', 'Indicator'],
     x_opencti_cvss_base_score: ['Vulnerability'], x_opencti_cvss_base_severity: ['Vulnerability'], x_opencti_cvss_v4_base_severity: ['Vulnerability'],
     x_opencti_cisa_kev: ['Vulnerability'], x_opencti_cwe: ['Vulnerability'],
@@ -1106,6 +1201,45 @@
     mime_type: ['StixFile'], rir: ['Autonomous-System'], account_type: ['User-Account'],
     issuer: ['X509-Certificate'], is_self_signed: ['X509-Certificate'], signature_algorithm: ['X509-Certificate'],
   };
+  /**
+   * Attributs filtrables (filterKeysSchema d'OpenCTI, js/opencti-filters.js) pour ces types :
+   * [{ key, kind, vocab, vocabs, label, types }] ; kind : string, text, date, integer, float, boolean,
+   * vocabulary, ref ; types = types concrets qui portent l'attribut s'il n'est pas commun, sinon null ;
+   * vocabs = catégorie de vocabulaire par type quand elle en dépend (sévérité des incidents / des cas).
+   */
+  function filterable(types) {
+    const FK = (OD.filterKeys && OD.filterKeys.types) || {};
+    const list = asList(types).filter(Boolean);
+    const want = list.length ? list : ['Stix-Core-Object'];
+    const concrete = expandTypes(want).filter((t) => FK[t]);
+    const byKey = new Map();
+    const take = (t, [key, kind, vocab]) => {
+      if (!byKey.has(key)) byKey.set(key, { key, kind, vocab: vocab || null, vocabs: {}, has: new Set() });
+      const e = byKey.get(key);
+      if (vocab) { e.vocabs[t] = vocab; if (!e.vocab) e.vocab = vocab; }
+      if (kind !== e.kind && kind === 'vocabulary') { e.kind = kind; e.vocab = vocab; }
+    };
+    want.forEach((t) => (FK[t] || []).forEach((d) => take(t, d)));
+    concrete.forEach((t) => (FK[t] || []).forEach((d) => { take(t, d); byKey.get(d[0]).has.add(t); }));
+    const label0 = want.length === 1 ? want[0] : null;
+    return [...byKey.values()].map((e) => ({
+      key: e.key, kind: e.kind, vocab: e.vocab, vocabs: e.vocabs, label: L(e.key, label0),
+      types: !concrete.length || e.has.size === concrete.length ? null : [...e.has],
+    }));
+  }
+  /** Nature d'un attribut (date, nombre…) pour ces types ; null si inconnu. */
+  function fieldKind(key, types) {
+    const f = filterable(types).find((x) => x.key === key) || filterable(['Stix-Core-Object', REL]).find((x) => x.key === key);
+    return f ? f.kind : null;
+  }
+  /** Catégorie de vocabulaire d'un attribut pour ces types (la sévérité dépend du type). */
+  function vocabOf(key, types) {
+    const f = filterable(types).find((x) => x.key === key);
+    if (!f) return (OD.LABELS.VOCAB_FIELDS || {})[key] || null;
+    const t = asList(types).find((x) => f.vocabs[x]);
+    return (t && f.vocabs[t]) || f.vocab;
+  }
+
   /** Le champ existe-t-il sur au moins un de ces types (abstraits ou concrets ; vide = oui) ? */
   function fieldApplies(key, types) {
     const want = expandTypes(asList(types).filter(Boolean));
@@ -1114,6 +1248,7 @@
   }
   /** Valeur d'un champ, quel que soit son alias dans DISPLAY_FIELDS. */
   function fieldValue(n, key) {
+    if (key === 'from' || key === 'to') return n[key] ? n[key].representative?.main || n[key].relationship_type : undefined;
     if (key === 'x_mitre_platforms') return n.x_mitre_platforms ?? n.indicator_platforms;
     if (key === 'aliases') return n.aliases ?? n.x_opencti_aliases;
     if (key === 'killChainPhases') return n.killChainPhases ? [...new Set(n.killChainPhases.map((k) => k.phase_name))] : undefined;
@@ -1126,6 +1261,8 @@
   const yesNo = (v) => [v == null ? '(n/a)' : v ? 'Oui' : 'Non'];
   const bucket = (v, size = 20) => [v == null ? '(n/a)' : `${Math.floor(v / size) * size}–${Math.floor(v / size) * size + size - 1}`];
   const year = (v) => [(v || '').slice(0, 4) || '(n/a)'];
+  // Extrémité d'une relation : nom affiché, ou « relation <type> » quand c'est une relation
+  const endName = (x) => (!x ? '(inconnue)' : x.relationship_type && !x.representative ? `relation ${x.relationship_type}` : x.representative?.main || '(inconnue)');
   const ACTORS = ACTOR_TYPES;
   const field = (k, types, get = none(), label = L(k)) => ({ label, types, get: (n) => get(n[k]) });
   const GROUP_BY = {
@@ -1137,9 +1274,17 @@
     marking: { label: L('objectMarking'), get: (n) => (n.objectMarking?.length ? n.objectMarking.map((m) => m.definition) : ['(aucun)']) },
     marking_type: { label: 'Type de marquage', get: (n) => (n.objectMarking?.length ? [...new Set(n.objectMarking.map((m) => m.definition_type || '(n/a)'))] : ['(aucun)']) },
     // Entités (SDO) : pas de statut, de confiance ni de date de création originale sur les observables
-    confidence: { label: L('confidence'), types: SDOS, get: (n) => bucket(n.confidence) },
+    confidence: { label: L('confidence'), types: SDOS_REL, get: (n) => bucket(n.confidence) },
     status: { label: L('status'), types: SDOS, get: (n) => [n.status?.template?.name || '(aucun)'] },
-    created_year: { label: `${L('created')} (année)`, types: SDOS, get: (n) => year(n.created) },
+    created_year: { label: `${L('created')} (année)`, types: SDOS_REL, get: (n) => year(n.created) },
+    // Relations (page Relations d'OpenCTI)
+    relationship_type: { label: L('relationship_type'), types: [REL], get: (n) => [n.relationship_type || '(n/a)'] },
+    rel_from: { label: L('from'), types: [REL], get: (n) => [endName(n.from)] },
+    rel_to: { label: L('to'), types: [REL], get: (n) => [endName(n.to)] },
+    rel_from_type: { label: L('fromTypes'), types: [REL], get: (n) => [n.from?.entity_type || '(inconnue)'] },
+    rel_to_type: { label: L('toTypes'), types: [REL], get: (n) => [n.to?.entity_type || '(inconnue)'] },
+    start_year: { label: `${L('start_time', REL)} (année)`, types: [REL], get: (n) => year(n.start_time) },
+    stop_year: { label: `${L('stop_time', REL)} (année)`, types: [REL], get: (n) => year(n.stop_time) },
     score: { label: L('x_opencti_score'), types: [...SCOS, 'Indicator'], get: (n) => bucket(n.x_opencti_score) },
     // Conteneurs
     report_types: field('report_types', ['Report']),
@@ -1294,6 +1439,7 @@
   OD.match = { matchText, fold, MATCH_LABEL, matchProps, normColor, NAMED };
   OD.agg = { GROUP_BY, groupByFor, DATE_FIELDS, groupBy, timeline, timeSeries, periodKey };
   OD.text = { TEXT_FIELDS, searchValue };
-  OD.fields = { TYPES: FIELD_TYPES, applies: fieldApplies, value: fieldValue };
-  OD.queries = { DISPLAY_FIELDS, Q_OBJECTS, Q_CONTAINERS_OBJECTS, Q_RELATIONSHIPS };
+  OD.fields = { TYPES: FIELD_TYPES, applies: fieldApplies, value: fieldValue, filterable, kind: fieldKind, vocab: vocabOf };
+  OD.queries = { DISPLAY_FIELDS, REL_FIELDS, Q_OBJECTS, Q_RELS, Q_CONTAINERS_OBJECTS, Q_RELATIONSHIPS };
+  OD.rel = { TYPE: REL, isQuery: isRelQuery };
 })(typeof window !== 'undefined' ? window : globalThis);

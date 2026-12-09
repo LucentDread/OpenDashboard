@@ -300,7 +300,9 @@
   }
 
   // Clic sur une entité d'un widget : sa page dans OpenCTI (nouvel onglet), ou la fiche de Recherche en mode mock.
-  function openEntity(id) {
+  // Entité ou relation : sa page dans OpenCTI ; en mode mock, sa fiche dans Recherche.
+  function openEntity(x) {
+    const id = typeof x === 'object' && x ? x.id : x;
     const link = app.openctiLink(id);
     if (link) window.open(link, '_blank', 'noopener');
     else OD.search.openEntity(id);
@@ -709,7 +711,9 @@
   ];
   const LINK_DIMS = ['related', 'container', 'contained', 'containedRel'];
   const srcType = (w) => (w.dataSelection[0] && w.dataSelection[0].query.type) || 'Stix-Domain-Object';
-  const typeLabel = (t) => app.TYPES.find(([v]) => v === t)?.[1] || t;
+  const typeLabel = (t) => app.typeLabel(t);
+  /** Toutes les séries portent-elles sur des relations (page Relations d'OpenCTI) ? */
+  const relSrc = (w) => w.dataSelection.length > 0 && w.dataSelection.every((d) => OD.rel.isQuery(d.query));
   const CONTAINERS = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task'];
   const fieldWrap = (label, input, hint) => h('label', { class: 'field' }, h('span', {}, label), input, hint ? h('p', { class: 'muted', style: 'margin:0' }, hint) : null);
 
@@ -803,7 +807,7 @@
       T.cat === 'text' ? sec('Contenu', textEditor(w)) : null,
       dist ? sec(w.type === 'map' ? 'Pays affichés' : 'Une valeur (barre, part…) par', w.type === 'map' ? mapDimEditor(w) : dimEditor(w)) : null,
       T.cat === 'timeseries' ? sec('Axe du temps', axisEditor(w, T)) : null,
-      counted ? sec(measureTitle(w, T), measureEditor(w)) : null,
+      counted && !relSrc(w) ? sec(measureTitle(w, T), measureEditor(w)) : null,
       dist && w.type !== 'map' ? sec('Valeurs affichées', valuesEditor(w)) : null,
       sec('Affichage', displayEditor(w, T)),
       T.limit ? sec('Période', timeSection(w)) : null,
@@ -990,6 +994,11 @@
     const cur = p.attribute || 'entity_type';
     const o = ([v, l]) => h('option', { value: v, selected: v === cur ? 'selected' : null }, l);
     const onlyCont = isCont ? '' : ' (résultats = rapports…)';
+    // Relations : leurs attributs (type, source, cible…) ; pas d'entité liée
+    if (relSrc(w)) {
+      return [h('select', { 'aria-label': 'Une valeur par', onchange: (e) => { p.attribute = e.target.value; renderEditor(); } },
+        attrOptions(srcTypes(w), cur).map(o))];
+    }
     const parts = [h('select', { 'aria-label': 'Une valeur par', onchange: (e) => { p.attribute = e.target.value; renderEditor(); } },
       h('optgroup', { label: `Un attribut des ${S}` }, attrOptions(srcTypes(w), cur).map(o)),
       h('optgroup', { label: `Une entité liée aux ${S}` }, [
@@ -1020,6 +1029,7 @@
 
   function mapDimEditor(w) {
     const p = w.params;
+    if (relSrc(w)) return [muted('Les pays à la source ou à la cible des relations trouvées (ex. relations « targets » vers des pays).')];
     const isLoc = srcType(w) === 'Country';
     const mapAttr = ['self', 'contained', 'containedRel'].includes(p.attribute) ? p.attribute : 'related';
     const S = app.noun(srcType(w));

@@ -1,6 +1,6 @@
 {
   "name": "opendashboard",
-  "version": "1.1.1",
+  "version": "1.2.0",
   "private": true,
   "description": "Requêtes en profondeur et widgets pour OpenCTI 6.7.x (POC)",
   "scripts": {
@@ -11,6 +11,7 @@
     "build:fonts": "node tools/vendor-fonts.js",
     "build:world": "node tools/gen-world.js",
     "build:relations": "node tools/gen-relations.js",
+    "build:filters": "node tools/gen-filters.js",
     "build:mock-schema": "node tools/gen-mock-schema.js 6.7.7",
     "package": "node tools/package.js",
     "start": "node tools/serve.js"

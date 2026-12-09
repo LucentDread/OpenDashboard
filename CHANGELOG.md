@@ -1,5 +1,25 @@
 # Changements
 
+## 1.2.0 — 2026-12-09
+
+### Chercher les relations elles-mêmes
+- Nouveau type de requête **Toutes les relations** (`stix-core-relationship`), comme la page *Données → Relations* d’OpenCTI : filtres sur le **type de relation**, la **source**, la **cible** ou **l’une des deux extrémités** (sous-requête : type seul, ou entités filtrées), les attributs (début et fin d’observation, confiance, description, dates), libellé, auteur, marquage, phase de kill chain, et « contenu dans » (relations citées dans des rapports). Exclusion possible partout.
+- Les conteneurs peuvent être filtrés sur les relations qu’ils contiennent (« rapports qui contiennent des relations « targets » »).
+- Résultats : colonnes Source, Type de relation, Cible, Début d’obs., Fin d’obs., confiance, auteur, marquages ; « Ouvrir dans OpenCTI » mène à *Données → Relations*.
+- Widgets : répartition par type de relation, source, cible, type de la source ou de la cible ; carte des pays aux extrémités ; courbes sur le début ou la fin d’observation.
+- **Fiche d’une relation** (page Recherche, en mode mock comme avec une instance), comme sa vue d’ensemble dans OpenCTI : source → type → cible (cliquables, y compris quand une extrémité est elle-même une relation), marquages, libellés, description, début et fin d’observation, confiance, auteur, phases de kill chain, dates, identifiant STIX, relations qui la visent, conteneurs qui la citent ; boutons « Relations du même type dans l’explorateur » et « Rapports qui la citent ». Elle s’ouvre d’un clic sur une relation dans l’explorateur ou un widget Liste, et depuis la fiche d’une entité (bouton ⇄ à côté de chaque entité liée).
+- Phrases en français : « les relations de type « uses », qui partent de modes opératoires et qui pointent vers des malwares… ».
+
+### Filtres sur tous les attributs
+- L’explorateur propose, pour chaque type, **tous les attributs qu’OpenCTI permet de filtrer** (`filterKeysSchema` de l’instance 6.7.7, copie embarquée `js/opencti-filters.js`, `npm run build:filters`) : opinion, notation, nombre d’observations, types de demande, couches de collecte, type de plateforme, résultat d’analyse, CVSS, CISA KEV, EPSS, échéance, empreintes…
+- Saisie selon la nature du champ : date, nombre avec comparaison, Oui / Non, vocabulaire du type (catégorie propre à chaque type : sévérité des incidents ≠ des cas), texte.
+- Libellés identiques à l’interface française d’OpenCTI (dictionnaire du front 6.7.7) ; ceux qu’OpenCTI ne traduit pas restent en anglais.
+- Nouvelle condition **phase de kill chain** (techniques, malwares, outils, indicateurs, infrastructures, relations).
+
+### Mock
+- Relations : nom affiché « source ➡️ cible », recherche par mot-clé, conteneurs qui les citent ; requête `killChainPhases` ; filtres sur les booléens, nombres, dates de tout attribut, `hashes.*`, `computed_reliability`, `elementWithTargetTypes`.
+- `npm run test:live` : 140 vérifications identiques, 11 écarts connus, aucun écart inattendu (avec trois nouveaux exemples : relations et vulnérabilités).
+
 ## 1.1.1 — 2026-12-09
 
 ### Jeu de données du mock complet

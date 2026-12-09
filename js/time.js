@@ -28,6 +28,9 @@
   };
   // Libellés des dates : js/labels.js (mêmes noms que dans OpenCTI)
   const FIELDS = Object.fromEntries(OD.LABELS.DATE_FIELDS.map((k) => [k, L(k)]));
+  // Relations : début et fin d'observation (libellés OpenCTI des relations)
+  FIELDS.start_time = OD.LABELS.label('start_time', 'stix-core-relationship');
+  FIELDS.stop_time = OD.LABELS.label('stop_time', 'stix-core-relationship');
   const PRESETS = [[15, 'minutes'], [1, 'hours'], [24, 'hours'], [7, 'days'], [30, 'days'], [90, 'days'], [6, 'months'], [1, 'years']];
   const ALL = { field: 'auto', op: 'all' };
 

@@ -56,7 +56,11 @@
 
   const asList = (v) => (v === undefined || v === null ? [] : Array.isArray(v) ? v : [v]);
   const CONTAINERS = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task', 'Container'];
-  function defaultDateField(q) { return asList(q && q.type).some((t) => CONTAINERS.includes(t)) ? 'published' : 'created'; }
+  // Relations : date de création dans la plate-forme, comme les widgets « relations » d'OpenCTI
+  function defaultDateField(q) {
+    if (OD.rel.isQuery(q)) return 'created_at';
+    return asList(q && q.type).some((t) => CONTAINERS.includes(t)) ? 'published' : 'created';
+  }
 
   function blank(type) {
     const T = TYPE[type];
@@ -192,6 +196,18 @@
   async function distributionRaw(engine, items, p, w, wts = null) {
     let attr = p.attribute || 'entity_type';
     // Carte : pays liés par une relation, contenus dans les résultats, ciblés par une relation qu'ils citent, ou eux-mêmes
+    // Relations : pays à l'une ou l'autre extrémité (lus sur les relations, sans autre requête)
+    if (w.type === 'map' && items.length && items.every((n) => n.relationship_type && (n.from || n.to))) {
+      const by = new Map();
+      for (const n of items) {
+        const wt = wts && wts !== 'pairs' ? wts.get(n.id) || 0 : 1;
+        for (const e of new Map([n.from, n.to].filter((x) => x && x.entity_type === 'Country').map((x) => [x.id, x])).values()) {
+          if (!by.has(e.id)) by.set(e.id, { key: e.representative?.main || e.id, id: e.id, entity: { ...e, name: e.representative?.main }, count: 0 });
+          by.get(e.id).count += wt;
+        }
+      }
+      return [...by.values()].filter((x) => x.count > 0).sort((a, b) => b.count - a.count);
+    }
     if (w.type === 'map' && !['related', 'self', 'contained', 'containedRel'].includes(attr)) attr = 'related';
     if (wts && sameLink(p, attr, w)) wts = 'pairs';
     if (attr === 'self') return items.map((n) => ({ key: n.name || n.representative?.main, id: n.id, entity: n, count: wts ? wts.get(n.id) || 0 : 1 })).filter((x) => x.count > 0);
@@ -388,7 +404,7 @@
     const p = w.params || {};
     const ch = C();
     const name = (n) => n.name || n.representative?.main || n.id;
-    const pick = (g) => { if (g.id && onEntity) onEntity(g.id); };
+    const pick = (g) => { if (g.id && onEntity) onEntity(g.relationship_type ? g : g.id); };
     switch (w.type) {
       case 'text': return h('div', { class: 'md' }, (() => { const d = document.createElement('div'); d.innerHTML = markdown(p.text); return [...d.childNodes]; })());
       case 'number': {

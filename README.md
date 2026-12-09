@@ -10,14 +10,14 @@ OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résu
 
 C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
 
-Version actuelle : **1.1.1** (pour OpenCTI 6.7.7 ; jeu de données du mock comparé à une instance 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
+Version actuelle : **1.2.0** (pour OpenCTI 6.7.7 ; recherche des relations, filtres sur tous les attributs ; mock comparé à une instance 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).
 
 ## Ce que fait l’outil
 
 | Onglet | Rôle |
 |---|---|
 | **Tableaux de bord** | plusieurs tableaux personnalisables, les 18 types de widgets d’OpenCTI, temporalité globale ou par widget, mise en page libre, import/export JSON |
-| **Recherche** | recherche plein texte, filtres ajoutés à la demande (type d’entité, libellé, lié à…), fiche d’une entité (attributs, relations, conteneurs) |
+| **Recherche** | recherche plein texte, filtres ajoutés à la demande (type d’entité, libellé, lié à…), fiche d’une entité ou d’une relation (attributs, relations, conteneurs) |
 | **Explorateur** | constructeur de requêtes en profondeur, plan d’exécution, phrase en français, résultats |
 | **Journal** | toutes les requêtes GraphQL envoyées, copiables en JSON ou en `curl` |
 | **Réglages** | mode mock / instance, URL, jeton, stratégie de relation, garde-fous |
@@ -161,15 +161,42 @@ L’**explorateur** propose un constructeur visuel et l’édition directe du JS
 
 | Condition | Effet | Traduction OpenCTI |
 |---|---|---|
-| `field` | attribut : nom, alias, dates, confiance… | filtre natif |
+| `field` | attribut : nom, alias, dates, confiance, et **tout attribut filtrable** du type (opinion, notation, CVSS, CISA KEV, échéance, empreintes `hashes.SHA-256`…) | filtre natif |
 | `field` sur `description` ou `content` (contenu principal) | texte : « contient le texte » / « ne contient pas le texte » | `search` (plein texte) ; l’exclusion passe par une sous-requête puis une exclusion d’identifiants |
 | `label`, `author`, `marking` | libellé, auteur, marquage (par nom) | résolu en id → `objectLabel` / `createdBy` / `objectMarking` |
 | `status` | statut du workflow, par nom de modèle (`NEW`, `IN_PROGRESS`…) | résolu en id de modèle → `workflow_id` (OpenCTI l’applique aux statuts de chaque type) |
 | `relatedTo` | relation avec le résultat d’une sous-requête ; `relationship` (types) et `direction` (`out` : l’entité est la source, `in` : elle est la cible, `both` par défaut) facultatifs | `both` : `regardingOf` ; `out`/`in` : `stixCoreRelationships(toId / fromId)` |
 | `containedIn` | l’entité figure dans un conteneur (rapport, grouping…) issu d’une sous-requête | lecture de `objects` des conteneurs → `ids` |
 | `contains` | le conteneur contient un résultat d’une sous-requête | `objects` |
+| `killChainPhase` | phase de kill chain, par nom (`initial-access`…) | résolu en id → `killChainPhases` |
 | `citesRelation` | le conteneur cite une relation : `{ "relationship": ["targets"], "from": {…}, "to": {…} }` (sous-requêtes facultatives) | relations résolues (`stixCoreRelationships`) → `objects` |
 | `all` / `any` | ET / OU, imbriquables | `FilterGroup` |
+
+**Tous les attributs filtrables.** La liste des champs dépend du type cherché : les attributs usuels, puis « Autres attributs (OpenCTI) », tous ceux qu’OpenCTI permet de filtrer pour ce type (`filterKeysSchema`, copie embarquée dans `js/opencti-filters.js`, régénérée par `npm run build:filters` sur une instance). Les libellés sont ceux de l’interface française d’OpenCTI (un libellé qu’OpenCTI ne traduit pas reste en anglais). La saisie suit la nature du champ : date, nombre avec comparaison (=, ≠, >, ≥, <, ≤), Oui / Non, valeur du vocabulaire du type (la sévérité des incidents n’est pas celle des cas), texte. Exemples : `{ "field": "opinion", "op": "eq", "value": "agree" }`, `{ "field": "x_opencti_cvss_base_score", "op": "gte", "value": 9 }`, `{ "field": "x_opencti_cisa_kev", "op": "eq", "value": "true" }`.
+
+### Chercher les relations elles-mêmes
+
+Le type **Toutes les relations** (`"type": "stix-core-relationship"`) renvoie les relations, comme la page *Données → Relations* d’OpenCTI ou les widgets en perspective « relations ». Conditions propres :
+
+| Condition | Effet | Traduction OpenCTI |
+|---|---|---|
+| `relationshipType` | type de relation : `["uses", "targets"]` | `relationship_type` |
+| `from`, `to`, `fromOrTo` | source, cible, ou l’une des deux extrémités : une sous-requête (une entité, ou une relation) | type seul : `fromTypes` / `toTypes` / `elementWithTargetTypes` ; avec conditions : identifiants → `fromId` / `toId` / `fromOrToId` |
+
+Plus les attributs des relations (début et fin d’observation, confiance, description, dates), libellé, auteur, marquage, phase de kill chain et `containedIn` (relations citées dans des rapports). Toutes acceptent `"negate": true`. Inversement, `contains` accepte une sous-requête de relations : les rapports qui citent des relations « targets ».
+
+```json
+{ "type": "stix-core-relationship", "where": { "all": [
+  { "relationshipType": ["uses"] },
+  { "from": { "type": "Intrusion-Set" } },
+  { "to": { "type": "Malware", "where": { "field": "name", "op": "eq", "value": "QuartzLoader" } } },
+  { "field": "start_time", "op": "gte", "value": "2026-01-01T00:00:00.000Z" }
+] } }
+```
+
+Un clic sur une relation ouvre sa **fiche** (page Recherche ; avec une instance, sa page dans OpenCTI) : source → type → cible, période d’observation, confiance, auteur, marquages, libellés, phases de kill chain, dates, relations qui la visent et conteneurs qui la citent. Depuis la fiche d’une entité, le bouton ⇄ à côté d’une entité liée ouvre la fiche de la relation.
+
+Le tableau des résultats montre la source, le type, la cible, le début et la fin d’observation, la confiance, l’auteur et les marquages ; « Ouvrir dans OpenCTI » mène à *Données → Relations* filtrée sur la sélection. Dans les widgets, une requête de relations se répartit par type de relation, source, cible, type de la source ou de la cible, auteur, libellé, marquage, confiance, année ou phase de kill chain ; la carte montre les pays à l’une ou l’autre extrémité ; les courbes peuvent suivre le début ou la fin d’observation. La date par défaut est la date de création dans la plate-forme, comme dans OpenCTI.
 
 **Plusieurs termes de recherche.** Pour les recherches textuelles (« contient », « ne contient pas », « commence par », « finit par » sur le nom, un alias, la description, le contenu principal…), la valeur se saisit **un terme par ligne**. Avec plusieurs termes :
 
@@ -404,11 +431,12 @@ js/phrase.js          traduction d’une requête en phrase française
 js/mock-server.js     mock GraphQL (sous-ensemble du schéma OpenCTI 6.7.7 + sémantique des filtres)
 js/mock-data.js       jeu de données fictif
 js/opencti-relations.js  table des relations OpenCTI 6.7.7 (générée, repli hors ligne)
+js/opencti-filters.js    attributs filtrables par type et leurs libellés français (générés depuis filterKeysSchema)
 vendor/               graphql-js 16.9.0 (mock), polices IBM Plex (OFL), fond de carte (Natural Earth)
 tools/serve.js        mini-serveur + relais /graphql (production facultative)
 tools/opencti-local/  OpenCTI 6.7.7 en Docker + chargement du jeu du mock (tests)
 tools/restaurer-statuts.js  remet aux rapports leur statut d’avant une fenêtre de temps, d’après l’historique (simulation par défaut)
-tools/                générateurs (artefact, vendor, polices, carte, relations, archive de release)
+tools/                générateurs (artefact, vendor, polices, carte, relations, attributs filtrables, archive de release)
 tests/                tests du moteur, des tableaux de bord, de la recherche, de la temporalité et des phrases
 ```
 
