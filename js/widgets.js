@@ -162,8 +162,12 @@
   }
 
   async function distribution(engine, items, p, w, wts = null) {
+    return filterValues(engine, items, p, w, await distributionRaw(engine, items, p, w, wts));
+  }
+
+  /** « Valeurs affichées » : filtre sur les valeurs déjà comptées (aucune requête de comptage). */
+  async function filterValues(engine, items, p, w, raw) {
     const attr0 = w.type === 'map' ? 'related' : p.attribute || 'entity_type';
-    const raw = await distributionRaw(engine, items, p, w, wts);
     const keyAttr = isLinked(attr0) ? (p.linkedAttribute || 'entity') : attr0;
     const test = w.type === 'map' ? null : await valueTester(engine, items, p, keyAttr);
     if (!test) return raw;
@@ -202,6 +206,61 @@
     const p = w.params || {};
     if (t && t.field && t.field !== 'auto') return t.field;
     return p.dateField || defaultDateField(w.dataSelection && w.dataSelection[0] && w.dataSelection[0].query);
+  }
+
+  /** Mise en forme d'une répartition à partir des comptes bruts : filtre, n premières, « Autres ». */
+  async function shapeDistribution(engine, w, dist) {
+    const p = w.params || {};
+    const sels = w.dataSelection || [];
+    const groups = await Promise.all(dist.raws.map((raw, i) => filterValues(engine, dist.items[i], p, w, raw)));
+    const wts = dist.wts;
+    let data;
+      if (w.type === 'horizontal-bar') {
+        const order = new Map();
+        groups.forEach((g) => g.forEach((x) => order.set(x.key, (order.get(x.key) || 0) + x.count)));
+        const all = [...order.keys()].sort((a, b) => order.get(b) - order.get(a) || String(a).localeCompare(String(b)));
+        const n = Number(p.maxValues) || 0;
+        const keys = n && all.length > n ? all.slice(0, n) : all;
+        const rest = keys.length < all.length && p.others;
+        data = { keys: rest ? [...keys, 'Autres'] : keys, series: groups.map((g, i) => {
+          const m = new Map(g.map((x) => [x.key, x.count]));
+          const values = keys.map((k) => m.get(k) || 0);
+          if (rest) values.push(all.slice(keys.length).reduce((t, k) => t + (m.get(k) || 0), 0));
+          return { label: sels[i].label || `Série ${i + 1}`, values };
+        }) };
+      } else {
+        data = { groups: w.type === 'map' ? groups[0] : topValues(groups[0], p), total: dist.total, links: !!wts[0] };
+      }
+    return data;
+  }
+
+  /** Données déjà calculées → nouvelle mise en forme (valeurs affichées), sans relancer les requêtes. */
+  async function reshape(w, data, { engine }) {
+    if (!data) return data;
+    if (data._dist) return { ...data, ...(await shapeDistribution(engine, w, data._dist)) };
+    // Séries temporelles : seuls les noms des séries peuvent avoir changé
+    if (data.series) {
+      const sels = w.dataSelection || [];
+      return { ...data, series: data.series.map((x, i) => ({ ...x, label: sels[i]?.label || `Série ${i + 1}` })) };
+    }
+    return data;
+  }
+
+  /**
+   * Paramètres sans effet sur les requêtes : seulement sur le dessin (DISPLAY_PARAMS),
+   * ou sur la mise en forme des comptes déjà lus (SHAPE_PARAMS).
+   */
+  const DISPLAY_PARAMS = ['mapColors', 'stacked', 'legend', 'distributed', 'columns', 'attributes', 'text'];
+  const SHAPE_PARAMS = ['valueFilter', 'hideNone', 'maxValues', 'others'];
+  const omit = (o, keys) => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !keys.includes(k)));
+  /** Clés de cache : ce qui impose de relancer les requêtes, et ce qui impose une remise en forme. */
+  function cacheKeys(w, extra = []) {
+    const p = w.params || {};
+    const sels = (w.dataSelection || []).map((x) => x.query);
+    return {
+      data: JSON.stringify([w.type, sels, omit(p, [...DISPLAY_PARAMS, ...SHAPE_PARAMS]), ...extra]),
+      shape: JSON.stringify([(w.dataSelection || []).map((x) => x.label), SHAPE_PARAMS.map((k) => p[k])]),
+    };
   }
 
   async function compute(w, { engine, time, now = new Date() }) {
@@ -254,29 +313,16 @@
       const results = await Promise.all(sels.map((s) => run(s.query)));
       const wts = countsLinks(p) ? await Promise.all(results.map((r) => weightsFor(engine, r.items, p))) : results.map(() => null);
       if (countsLinks(p)) stats.requests += wts.length;
-      const groups = await Promise.all(results.map((r, i) => distribution(engine, r.items, p, w, wts[i])));
+      const raws = await Promise.all(results.map((r, i) => distributionRaw(engine, r.items, p, w, wts[i])));
       stats.requests += isLinked(p.attribute) || w.type === 'map' ? 1 : 0;
-      const cut = groups.reduce((n, g) => n + (g.truncated || 0), 0);
+      const cut = raws.reduce((n, g) => n + (g.truncated || 0), 0);
       if (cut) stats.warning = `${cut} entité(s) citée(s) dans plus de conteneurs que la limite lue (${engine.options.objectsPerContainer}) : comptes partiels`;
       if (countsLinks(p) && results.some((r) => r.items.length) && wts.every((m) => !m || ![...m.values()].some(Boolean))) {
         { stats.warning = 'Compter : aucun lien trouvé pour ces résultats. Vérifiez le type de lien, la relation et le type de l’entité dans « Compter ».'; stats.warnLabel = 'aucun lien trouvé'; }
       }
-      if (w.type === 'horizontal-bar') {
-        const order = new Map();
-        groups.forEach((g) => g.forEach((x) => order.set(x.key, (order.get(x.key) || 0) + x.count)));
-        const all = [...order.keys()].sort((a, b) => order.get(b) - order.get(a) || String(a).localeCompare(String(b)));
-        const n = Number(p.maxValues) || 0;
-        const keys = n && all.length > n ? all.slice(0, n) : all;
-        const rest = keys.length < all.length && p.others;
-        data = { keys: rest ? [...keys, 'Autres'] : keys, series: groups.map((g, i) => {
-          const m = new Map(g.map((x) => [x.key, x.count]));
-          const values = keys.map((k) => m.get(k) || 0);
-          if (rest) values.push(all.slice(keys.length).reduce((t, k) => t + (m.get(k) || 0), 0));
-          return { label: sels[i].label || `Série ${i + 1}`, values };
-        }) };
-      } else {
-        data = { groups: w.type === 'map' ? groups[0] : topValues(groups[0], p), total: total(results[0].items, wts[0]), links: !!wts[0] };
-      }
+      // Comptes bruts gardés à part : changer les « valeurs affichées » les remet en forme sans requête.
+      const dist = { items: results.map((r) => r.items), raws, wts, total: total(results[0].items, wts[0]) };
+      data = { ...(await shapeDistribution(engine, w, dist)), _dist: dist };
     }
     stats.ms = Math.round(performance.now() - t0);
     return { ...data, stats, range, time: t, timeField: tField };
@@ -404,5 +450,5 @@
     }
   }
 
-  OD.widgets = { TYPES, TYPE, INTERVALS, ATTRIBUTES, blank, migrate, compute, render, markdown, applyPeriod, defaultDateField, timeField };
+  OD.widgets = { TYPES, TYPE, INTERVALS, ATTRIBUTES, DISPLAY_PARAMS, SHAPE_PARAMS, blank, migrate, compute, reshape, cacheKeys, render, markdown, applyPeriod, defaultDateField, timeField };
 })(typeof window !== 'undefined' ? window : globalThis);

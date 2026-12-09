@@ -434,6 +434,26 @@ async function main() {
     assert.ok(/double extorsion/.test(d.entity.content));
   });
 
+  await check('réglages d’affichage : pas de nouvelle requête', async () => {
+    const W = OD.widgets;
+    const base = { type: 'map', dataSelection: [{ query: { type: 'Intrusion-Set' } }], params: { time: { mode: 'none' }, attribute: 'related', related: { relationship: ['targets'], direction: 'out', targetType: 'Country' } } };
+    const k0 = W.cacheKeys(base);
+    // couleurs : ni requête ni remise en forme
+    const k1 = W.cacheKeys({ ...base, params: { ...base.params, mapColors: { palette: 'viridis', method: 'quantile', classes: 4 } } });
+    assert.equal(k1.data, k0.data); assert.equal(k1.shape, k0.shape);
+    // dimension : nouvelle requête
+    assert.notEqual(W.cacheKeys({ ...base, params: { ...base.params, attribute: 'contained' } }).data, k0.data);
+    // valeurs affichées : même requête, remise en forme identique à un calcul complet
+    const w = (params) => ({ type: 'distribution-list', dataSelection: [{ query: { type: 'Report' } }], params: { time: { mode: 'none' }, attribute: 'label', ...params } });
+    const d0 = await W.compute(w({}), { engine });
+    const w3 = w({ maxValues: 3, others: true, valueFilter: { names: ['apt:'], match: 'starts_with', negate: true } });
+    assert.equal(W.cacheKeys(w3).data, W.cacheKeys(w({})).data);
+    assert.notEqual(W.cacheKeys(w3).shape, W.cacheKeys(w({})).shape);
+    const re = await W.reshape(w3, d0, { engine });
+    const full = await W.compute(w3, { engine });
+    assert.deepEqual(re.groups, full.groups);
+  });
+
   await check('carte : palettes et répartitions des couleurs', async () => {
     const C = globalThis.OD.choro;
     const vals = [1, 2, 2, 3, 4, 5, 8, 13, 21, 34, 55, 89];

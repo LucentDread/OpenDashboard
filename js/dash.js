@@ -248,7 +248,11 @@
     const el = $(`.w[data-id="${w.id}"]`);
     if (!el) return;
     const body = $('.panel-body', el), meta = $('.w-meta', el);
-    const key = JSON.stringify([w.type, w.dataSelection, w.params, current.time, app.settings.mode, app.settings.url]);
+    // Deux clés : ce qui impose de relancer les requêtes (requête, dimension, mesure, période…),
+    // et ce qui ne fait que remettre en forme les comptes déjà lus (valeurs affichées, noms des séries).
+    // Couleurs, légende, colonnes… ne touchent qu'au dessin : aucune des deux.
+    const keys = WG().cacheKeys(w, [current.time, app.settings.mode, app.settings.url]);
+    const key = keys.data;
     const draw = (data) => {
       const size = { w: Math.max(120, body.clientWidth - 28), h: Math.max(60, body.clientHeight - 24) };
       try { body.replaceChildren(WG().render(w, data, size, { app, onEntity: openEntity })); }
@@ -266,12 +270,18 @@
       observers.set(w.id, ro);
     };
     const c = cache.get(w.id);
-    if (c && c.key === key && !force) { draw(c.data); observe(c.data); meta.replaceChildren(...metaLine(w, c.data).filter(Boolean)); return; }
+    if (c && c.key === key && !force) {
+      if (c.shape !== keys.shape) {
+        try { c.data = await WG().reshape(w, c.data, { engine: app.engine }); c.shape = keys.shape; }
+        catch (e) { body.replaceChildren(h('div', { class: 'err-box' }, `Échec : ${e.message}`)); return; }
+      }
+      draw(c.data); observe(c.data); meta.replaceChildren(...metaLine(w, c.data).filter(Boolean)); return;
+    }
     body.replaceChildren(h('div', { class: 'loading' }, 'Exécution…'));
     try {
       if (w.type !== 'text') await app.ensureReady();
       const data = await WG().compute(w, { engine: app.engine, time: current.time });
-      cache.set(w.id, { key, data });
+      cache.set(w.id, { key, shape: keys.shape, data });
       if (!el.isConnected) return;
       draw(data); observe(data);
       meta.replaceChildren(...metaLine(w, data).filter(Boolean));
@@ -1107,7 +1117,7 @@
     const d = byId(targetId) || current;
     if (isNew) d.widgets.push(w);
     else { const i = d.widgets.findIndex((x) => x.id === w.id); if (i >= 0) d.widgets[i] = w; else d.widgets.push(w); }
-    cache.delete(w.id);
+    // Pas de cache.delete : runWidget compare les clés et ne relance les requêtes que si besoin.
     save();
     $('#wedit').close();
     if (d !== current) { app.go(`tableau/${d.id}`); } else renderAll();
