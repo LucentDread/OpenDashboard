@@ -167,6 +167,8 @@
       description: String confidence: Int start_time: DateTime stop_time: DateTime created: DateTime modified: DateTime created_at: DateTime! updated_at: DateTime!
       killChainPhases: [KillChainPhase!]
       is_inferred: Boolean!
+      representative: Representative!
+      containers(first: Int, after: ID, entityTypes: [String!]): ContainerConnection
       from: StixObjectOrStixRelationshipOrCreator
       to: StixObjectOrStixRelationshipOrCreator
       createdBy: Identity objectMarking: [MarkingDefinition!] objectLabel: [Label!]
@@ -260,6 +262,8 @@
     type IntrusionSetConnection { pageInfo: PageInfo! edges: [IntrusionSetEdge!]! }
     type MalwareEdge { cursor: String! node: Malware! }
     type MalwareConnection { pageInfo: PageInfo! edges: [MalwareEdge!]! }
+    type KillChainPhaseEdge { cursor: String! node: KillChainPhase! }
+    type KillChainPhaseConnection { pageInfo: PageInfo! edges: [KillChainPhaseEdge!]! }
     type StixCoreRelationshipEdge { cursor: String! node: StixCoreRelationship! }
     type StixCoreRelationshipConnection { pageInfo: PageInfo! edges: [StixCoreRelationshipEdge!]! }
     type LabelEdge { cursor: String! node: Label! }
@@ -276,6 +280,7 @@
     type Query {
       about: AppInfo
       stixCoreObject(id: String!): StixCoreObject
+      stixCoreRelationship(id: String): StixCoreRelationship
       stixCoreObjects(${LIST_ARGS}, types: [String], orderBy: StixCoreObjectsOrdering): StixCoreObjectConnection
       stixCoreObjectsDistribution(objectId: [String], relationship_type: [String], toTypes: [String], elementWithTargetTypes: [String], startDate: DateTime, endDate: DateTime, dateAttribute: String, operation: StatsOperation!, field: String!, order: String, limit: Int, types: [String], filters: FilterGroup, search: String): [Distribution]
       bookmarks(first: Int, after: ID, types: [String], filters: FilterGroup): StixDomainObjectConnection
@@ -293,6 +298,7 @@
         relationship_type: [String], search: String, filters: FilterGroup
       ): StixCoreRelationshipConnection
       labels(${LIST_ARGS}): LabelConnection
+      killChainPhases(${LIST_ARGS}): KillChainPhaseConnection
       identities(${LIST_ARGS}, types: [String], toStix: Boolean): IdentityConnection
       vocabularies(category: VocabularyCategory, ${LIST_ARGS}): VocabularyConnection
       schemaRelationsTypesMapping: [StixRelationshipSchema!]!
@@ -330,7 +336,13 @@
         case 'fromOrToId': return [o.fromId, o.toId].filter(Boolean);
         case 'fromTypes': { const f = db.byId.get(o.fromId); return f ? [f.entity_type, ...f.parent_types] : []; }
         case 'toTypes': { const t = db.byId.get(o.toId); return t ? [t.entity_type, ...t.parent_types] : []; }
+        case 'elementWithTargetTypes': return [db.byId.get(o.fromId), db.byId.get(o.toId)].filter(Boolean).flatMap((x) => [x.entity_type, ...x.parent_types]);
+        case 'killChainPhases': return o.killChainPhases || [];
+        // Fiabilité de l'objet, sinon celle de son auteur (comme computed_reliability d'OpenCTI)
+        case 'computed_reliability': { const r = o.x_opencti_reliability || db.byId.get(o.createdBy)?.x_opencti_reliability; return r ? [r] : []; }
         default: {
+          // Empreintes : hashes.SHA-256…
+          if (key.startsWith('hashes.')) { const h = o.hashes && o.hashes[key.slice(7)]; return h ? [h] : []; }
           const v = o[key];
           if (v === undefined || v === null) return [];
           return Array.isArray(v) ? v : [v];
@@ -338,8 +350,9 @@
       }
     }
 
+    const isDate = (v) => typeof v === 'string' && /^\d{4}-\d\d-\d\dT/.test(v);
     function compare(attr, value, op, key) {
-      if (DATE_KEYS.has(key)) { attr = Date.parse(attr); value = Date.parse(value); }
+      if (DATE_KEYS.has(key) || isDate(attr)) { attr = Date.parse(attr); value = Date.parse(value); }
       else if (typeof attr === 'number') value = Number(value);
       switch (op) {
         case 'gt': return attr > value;
@@ -403,7 +416,8 @@
         const mode = f.mode || (NEGATIVE.has(op) ? 'and' : 'or');
         const test = (value) => {
           const v = norm(value);
-          const A = attrs.map(norm);
+          // Booléens et nombres comparés à leur forme texte (« true », « 443 ») comme dans les filtres OpenCTI
+          const A = attrs.map((a) => (typeof a === 'boolean' || typeof a === 'number' ? String(a) : norm(a)));
           switch (op) {
             case 'eq': return A.includes(v);
             case 'not_eq': return !A.includes(v);
@@ -436,7 +450,9 @@
     function matchSearch(o, search) {
       if (!search) return true;
       const s = search.toLowerCase();
-      return [o.name, o.description, ...(o.aliases || []), ...(o.x_opencti_aliases || [])].some((v) => typeof v === 'string' && v.toLowerCase().includes(s));
+      // Relation : sa description et le nom de ses extrémités
+      const ends = o.relationship_type ? [db.byId.get(o.fromId), db.byId.get(o.toId)].map((x) => x && (x.name || x.value)) : [];
+      return [o.name, o.description, ...(o.aliases || []), ...(o.x_opencti_aliases || []), ...ends].some((v) => typeof v === 'string' && v.toLowerCase().includes(s));
     }
 
     return { matchGroup, matchSearch };
@@ -557,11 +573,18 @@
       };
     }
 
+    // Nom affiché d'une relation, comme OpenCTI : « source ➡️ cible »
+    const relRepr = (rl) => {
+      const end = (id) => { const x = db.byId.get(id); return !x ? 'Restricted' : x.relationship_type ? relRepr(x) : representative(x); };
+      return `${end(rl.fromId)} ➡️ ${end(rl.toId)}`;
+    };
     function relView(rl) {
       return {
         ...rl,
         __typename: 'StixCoreRelationship',
         is_inferred: false,
+        representative: { main: relRepr(rl), secondary: rl.description || null },
+        containers: (args) => paginate((db.containersByObject.get(rl.id) || []).filter(typeFilter(args.entityTypes)), args, view),
         killChainPhases: () => (rl.killChainPhases || []).map((id) => db.byId.get(id)).filter(Boolean),
         from: () => view(db.byId.get(rl.fromId)),
         to: () => view(db.byId.get(rl.toId)),
@@ -574,6 +597,7 @@
     const rootValue = {
       about: () => ({ version: '6.7.7 (mock)' }),
       stixCoreObject: ({ id }) => view(db.entities.find((e) => e.id === id || e.standard_id === id)),
+      stixCoreRelationship: ({ id }) => { const r = db.relationships.find((x) => x.id === id || x.standard_id === id); return r ? relView(r) : null; },
       stixCoreObjects: (args) => listEntities(args, null),
       stixDomainObjects: (args) => listEntities(args, ['Stix-Domain-Object']),
       container: ({ id }) => view(db.entities.find((e) => (e.id === id || e.standard_id === id) && e.objects)),
@@ -590,7 +614,8 @@
           (!fi || fi.has(rl.fromId)) && (!ti || ti.has(rl.toId)) &&
           (!rt || rt.has(rl.relationship_type)) &&
           ft(db.byId.get(rl.fromId)) && tt(db.byId.get(rl.toId)) &&
-          engine.matchGroup(rl, args.filters));
+          engine.matchSearch(rl, args.search) && engine.matchGroup(rl, args.filters));
+        sortList(list, { ...args, search: null });
         return paginate(list, args, relView);
       },
       stixCoreObjectsDistribution: (args) => {
@@ -608,6 +633,8 @@
         const list = (data.bookmarks || []).map((id) => db.byId.get(id)).filter((o) => o && tf(o) && engine.matchGroup(o, args.filters));
         return paginate(list, args, view);
       },
+      killChainPhases: (args) => paginate((data.killChainPhases || []).filter((k) => engine.matchGroup(k, args.filters) &&
+        (!args.search || k.phase_name.toLowerCase().includes(args.search.toLowerCase()))), args, (k) => k),
       labels: (args) => paginate(data.labels.filter((l) => engine.matchGroup(l, args.filters) &&
         (!args.search || l.value.toLowerCase().includes(args.search.toLowerCase()))), args, view),
       identities: (args) => listEntities(args, ['Identity']),

@@ -10,6 +10,14 @@ const OD = globalThis.OD;
 const P = (q) => OD.phrase.query(q);
 const ex = Object.fromEntries(OD.examples.map((e) => [e.id, e.query]));
 const cases = [
+  ['relations : type, source, cible', P({ type: 'stix-core-relationship', where: { all: [{ relationshipType: ['uses'] }, { from: { type: 'Intrusion-Set' } },
+    { to: { type: 'Malware', where: { field: 'name', op: 'eq', value: 'QuartzLoader' } } }] } }),
+    'les relations de type « uses », qui partent de modes opératoires et qui pointent vers des malwares dont le nom est « QuartzLoader »'],
+  ['relations : exclusions, extrémité, phase', P({ type: 'stix-core-relationship', where: { all: [{ relationshipType: ['related-to'], negate: true },
+    { fromOrTo: { type: 'Country' }, negate: true }, { killChainPhase: ['initial-access'] }] } }),
+    'les relations qui ne sont pas de type « related-to », qui n’impliquent pas de pays et associées à la phase de kill chain « initial-access »'],
+  ['conteneurs qui contiennent des relations', P({ type: 'Report', where: { contains: { type: 'stix-core-relationship', where: { relationshipType: ['targets'] } } } }),
+    'les rapports qui contiennent des relations de type « targets »'],
   ['contenu principal : texte, exclusion', P({ type: 'Report', where: { all: [{ field: 'content', op: 'contains', value: 'double extorsion' }, { field: 'description', op: 'not_contains', value: 'test' }] } }),
     'les rapports dont le contenu principal contient le texte « double extorsion » et dont la description ne contient pas le texte « test »'],
   ['plusieurs termes : au moins un / tous / aucun', P({ type: 'Report', where: { all: [

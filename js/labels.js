@@ -10,6 +10,7 @@
 (function (root) {
   'use strict';
   const OD = (root.OD = root.OD || {});
+  if (!OD.filterKeys && typeof require === 'function') require('./opencti-filters.js');
 
   const FIELDS = {
     // Dates
@@ -37,6 +38,12 @@
     entity_type: 'Type d’entité',
     x_mitre_id: 'ID MITRE',
     createdBy: 'Auteur',
+    // Relations (libellés du dictionnaire fr d'OpenCTI)
+    relationship_type: 'Type de relation',
+    from: 'Source',
+    to: 'Cible',
+    fromTypes: 'Type de source',
+    toTypes: 'Type de cible',
     objectLabel: 'Libellés',
     objectMarking: 'Marquages',
     status: 'Statut',
@@ -118,7 +125,14 @@
 
   const DATE_FIELDS = ['created_at', 'created', 'published', 'updated_at', 'modified', 'first_seen', 'last_seen'];
 
-  const label = (key) => FIELDS[key] || key;
+  // Libellés propres : ceux ci-dessus ; sinon ceux d'OpenCTI pour les attributs filtrables
+  // (js/opencti-filters.js, généré depuis filterKeysSchema et le dictionnaire fr du front).
+  const label = (key, type = null) => {
+    if (FIELDS[key]) return FIELDS[key];
+    const F = root.OD.filterKeys;
+    if (!F) return key;
+    return (type && F.typeLabels[type] && F.typeLabels[type][key]) || F.labels[key] || key;
+  };
 
   OD.LABELS = { FIELDS, VOCAB_FIELDS, DATE_FIELDS, label };
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -141,7 +141,67 @@
     }
   }
 
-  function detail({ entity: n, relationships, relCount, containers, containerCount }) {
+  function detail(d) {
+    if (d.isRelation) return relationDetail(d);
+    return entityDetail(d);
+  }
+
+  /** Bloc « Contenue dans » : conteneurs qui citent l'entité ou la relation. */
+  const containersBlock = (containers, containerCount, title = 'Contenue dans') => [
+    h('h4', {}, `${title} (${containerCount})`),
+    containers.length ? h('ul', { class: 'd-conts' }, containers.map((c) => h('li', {},
+      h('button', { type: 'button', class: 'ent', onclick: () => openEntity(c.id, { push: true }) }, c.representative?.main, h('small', {}, c.entity_type)),
+      h('span', { class: 'd-date' }, app.fmtDate(c.published || c.created)),
+      (c.objectMarking || []).map(app.tlpChip))))
+      : h('p', { class: 'muted' }, 'Dans aucun conteneur.')];
+
+  /**
+   * Fiche d'une relation, comme sa vue d'ensemble dans OpenCTI : source → type → cible,
+   * période d'observation, confiance, description, auteur, marquages, libellés, phases de
+   * kill chain, dates ; relations qui la visent ; conteneurs qui la citent.
+   */
+  function relationDetail({ entity: r, relationships, relCount, containers, containerCount }) {
+    const RL = (k) => OD.LABELS.label(k, 'stix-core-relationship');
+    const field = (label, value) => (value === null || value === undefined || value === '' || (Array.isArray(value) && !value.length) ? null : [h('dt', {}, label), h('dd', {}, value)]);
+    const end = (x, role) => h('div', { class: 'd-end' },
+      h('span', { class: 'd-end-role' }, role),
+      x ? h('button', { type: 'button', class: 'ent', onclick: () => openEntity(x.id, { push: true }) },
+        x.representative?.main || x.id, h('small', {}, x.relationship_type ? `relation ${x.relationship_type}` : x.entity_type))
+        : h('span', { class: 'muted' }, 'Accès restreint'));
+    const link = app.openctiLink(r.id);
+    const others = relationships.filter((x) => x.id !== r.id);
+    return h('div', { class: 'detail' },
+      h('div', { class: 'd-head' },
+        h('div', {}, h('span', { class: 'etype' }, 'Relation'), h('h3', {}, r.relationship_type)),
+        h('button', { type: 'button', class: 'btn small ghost', 'aria-label': 'Fermer la fiche', onclick: closeDetail }, '✕')),
+      h('div', { class: 'd-ends' }, end(r.from, L('from')), h('span', { class: 'd-arrow', 'aria-hidden': 'true' }, `— ${r.relationship_type} →`), end(r.to, L('to'))),
+      h('div', { class: 'chips' }, (r.objectMarking || []).map(app.tlpChip), (r.objectLabel || []).map((l) => h('span', { class: 'chip' }, h('i', { style: `background:${l.color || 'var(--ink-3)'}` }), l.value))),
+      r.description ? h('p', { class: 'd-desc' }, r.description) : null,
+      h('dl', { class: 'd-fields' },
+        field(L('relationship_type'), r.relationship_type),
+        field(RL('start_time'), r.start_time && app.fmtDate(r.start_time)),
+        field(RL('stop_time'), r.stop_time && app.fmtDate(r.stop_time)),
+        field(L('confidence'), r.confidence),
+        field(L('createdBy'), r.createdBy?.name),
+        field(RL('killChainPhases'), (r.killChainPhases || []).map((k) => k.phase_name).join(', ')),
+        field(L('created'), r.created && app.fmtDate(r.created)),
+        field(L('modified'), r.modified && app.fmtDate(r.modified)),
+        field(L('created_at'), r.created_at && app.fmtDate(r.created_at)),
+        field(L('updated_at'), r.updated_at && app.fmtDate(r.updated_at)),
+        field('Identifiant', h('code', {}, r.standard_id || r.id))),
+      h('div', { class: 'btn-row' },
+        h('button', { type: 'button', class: 'btn small', onclick: () => app.exploreQuery({ type: 'stix-core-relationship', where: { all: [{ relationshipType: [r.relationship_type] }, ...(r.from?.entity_type ? [{ from: { type: r.from.entity_type } }] : []), ...(r.to?.entity_type ? [{ to: { type: r.to.entity_type } }] : [])] } }) }, 'Relations du même type dans l’explorateur'),
+        h('button', { type: 'button', class: 'btn small', onclick: () => app.exploreQuery({ type: 'Report', where: { contains: { type: 'stix-core-relationship', where: { ids: [r.id] } } } }) }, 'Rapports qui la citent'),
+        link ? h('a', { class: 'btn small ghost', href: link, target: '_blank', rel: 'noopener' }, 'Ouvrir dans OpenCTI ↗') : null),
+      others.length ? [h('h4', {}, `Relations vers cette relation (${relCount})`),
+        h('div', { class: 'ents' }, others.slice(0, 30).map((x) => {
+          const o = x.from?.id === r.id ? x.to : x.from;
+          return h('button', { type: 'button', class: 'ent', onclick: () => openEntity(x.id, { push: true }) }, `${x.relationship_type} · ${o?.representative?.main || '?'}`, h('small', {}, x.from?.id === r.id ? 'sortante' : 'entrante'));
+        }))] : null,
+      ...containersBlock(containers, containerCount));
+  }
+
+  function entityDetail({ entity: n, relationships, relCount, containers, containerCount }) {
     if (!n) return h('div', { class: 'empty' }, 'Entité introuvable.');
     const name = n.name || n.representative?.main;
     const ref = { type: n.entity_type, where: { field: 'name', op: 'eq', value: name } };
@@ -154,7 +214,7 @@
       const other = out ? r.to : r.from;
       const k = `${r.relationship_type}|${out ? 'out' : 'in'}`;
       if (!groups.has(k)) groups.set(k, { type: r.relationship_type, out, list: [] });
-      groups.get(k).list.push(other);
+      groups.get(k).list.push({ ...other, relId: r.id });
     });
     const rels = [...groups.values()].sort((a, b) => b.list.length - a.list.length);
     const ent = (o) => h('button', { type: 'button', class: 'ent', onclick: () => openEntity(o.id, { push: true }) }, o.representative?.main || o.id, h('small', {}, o.entity_type));
@@ -185,15 +245,11 @@
       h('h4', {}, `Relations (${relCount})`),
       rels.length ? h('div', { class: 'd-rels' }, rels.map((g) => h('div', { class: 'd-rel' },
         h('div', { class: 'd-rel-h' }, g.out ? `${name} — ${g.type} → …` : `… — ${g.type} → ${name}`, h('b', {}, g.list.length)),
-        h('div', { class: 'ents' }, g.list.slice(0, 30).map(ent), g.list.length > 30 ? h('span', { class: 'muted' }, `+ ${g.list.length - 30}`) : null))))
+        h('div', { class: 'ents' }, g.list.slice(0, 30).map((o) => h('span', { class: 'ent-pair' }, ent(o),
+          h('button', { type: 'button', class: 'ent-rel', title: 'Fiche de la relation', 'aria-label': `Fiche de la relation ${g.type} avec ${o.representative?.main || o.id}`, onclick: () => openEntity(o.relId, { push: true }) }, '⇄'))), g.list.length > 30 ? h('span', { class: 'muted' }, `+ ${g.list.length - 30}`) : null))))
         : h('p', { class: 'muted' }, 'Aucune relation.'),
       relCount > relationships.length ? h('p', { class: 'muted' }, `${relationships.length} premières relations affichées.`) : null,
-      h('h4', {}, `Contenue dans (${containerCount})`),
-      containers.length ? h('ul', { class: 'd-conts' }, containers.map((c) => h('li', {},
-        h('button', { type: 'button', class: 'ent', onclick: () => openEntity(c.id, { push: true }) }, c.representative?.main, h('small', {}, c.entity_type)),
-        h('span', { class: 'd-date' }, app.fmtDate(c.published || c.created)),
-        (c.objectMarking || []).map(app.tlpChip))))
-        : h('p', { class: 'muted' }, 'Dans aucun conteneur.'));
+      ...containersBlock(containers, containerCount));
   }
 
   function closeDetail() {

@@ -531,6 +531,137 @@ async function main() {
     assert.equal(new Set(vals.map(b.color)).size, 3);
   });
 
+  // ---------------------------------------------------------------------------
+  // 1.2.0 : relations comme résultat, filtres sur tous les attributs
+  // ---------------------------------------------------------------------------
+  const db = OD.mockData.build();
+  const byId = new Map(db.entities.map((e) => [e.id, e]));
+  const REL = 'stix-core-relationship';
+  const rels = db.relationships;
+
+  await check('relations : toutes, puis par type, source et cible', async () => {
+    assert.equal((await engine.run({ type: REL })).items.length, rels.length);
+    const r = await engine.run({ type: REL, where: { all: [{ relationshipType: ['uses'] }, { from: { type: 'Intrusion-Set' } }, { to: { type: 'Malware' } }] } });
+    const want = rels.filter((x) => x.relationship_type === 'uses' && byId.get(x.fromId)?.entity_type === 'Intrusion-Set' && byId.get(x.toId)?.entity_type === 'Malware');
+    assert.equal(r.items.length, want.length);
+    assert.ok(r.items.length > 5);
+    const n = r.items[0];
+    assert.equal(n.relationship_type, 'uses');
+    assert.equal(n.from.entity_type, 'Intrusion-Set');
+    assert.match(n.representative.main, / ➡️ /);
+    // le filtre passe par les types (fromTypes / toTypes), sans sous-requête
+    assert.ok(JSON.stringify(r.filters).includes('fromTypes') && JSON.stringify(r.filters).includes('toTypes'));
+  });
+
+  await check('relations : extrémité filtrée (sous-requête résolue en identifiants)', async () => {
+    const r = await engine.run({ type: REL, where: { to: { type: 'Malware', where: { field: 'name', op: 'eq', value: 'QuartzLoader' } } } });
+    const q = db.entities.find((e) => e.name === 'QuartzLoader');
+    assert.equal(r.items.length, rels.filter((x) => x.toId === q.id).length);
+    assert.ok(r.items.every((n) => n.to.id === q.id));
+    const both = await engine.run({ type: REL, where: { fromOrTo: { type: 'Malware', where: { field: 'name', op: 'eq', value: 'QuartzLoader' } } } });
+    assert.equal(both.items.length, rels.filter((x) => x.toId === q.id || x.fromId === q.id).length);
+  });
+
+  await check('relations : exclusion, attributs, libellé, phase de kill chain', async () => {
+    const notRel = await engine.run({ type: REL, where: { relationshipType: ['related-to'], negate: true } });
+    assert.equal(notRel.items.length, rels.filter((x) => x.relationship_type !== 'related-to').length);
+    const conf = await engine.run({ type: REL, where: { all: [{ field: 'confidence', op: 'gte', value: 80 }, { field: 'start_time', op: 'gte', value: '2026-01-01T00:00:00.000Z' }] } });
+    assert.equal(conf.items.length, rels.filter((x) => x.confidence >= 80 && x.start_time >= '2026-01-01').length);
+    const kc = await engine.run({ type: REL, where: { killChainPhase: ['defense-evasion'] } });
+    assert.ok(kc.items.length > 0 && kc.items.every((n) => n.killChainPhases.some((k) => k.phase_name === 'defense-evasion')));
+    const lab = await engine.run({ type: REL, where: { label: ['surveillance'] } });
+    assert.ok(lab.items.length > 0 && lab.items.every((n) => n.objectLabel.some((l) => l.value === 'surveillance')));
+  });
+
+  await check('relations citées dans des rapports, et rapports qui contiennent des relations', async () => {
+    const inRep = await engine.run({ type: REL, where: { containedIn: { type: 'Report' } } });
+    const cited = new Set(db.entities.filter((e) => e.entity_type === 'Report').flatMap((e) => e.objects || []));
+    assert.equal(inRep.items.length, rels.filter((x) => cited.has(x.id)).length);
+    const reps = await engine.run({ type: 'Report', where: { contains: { type: REL, where: { relationshipType: ['targets'] } } } });
+    const tIds = new Set(rels.filter((x) => x.relationship_type === 'targets').map((x) => x.id));
+    assert.equal(reps.items.length, db.entities.filter((e) => e.entity_type === 'Report' && (e.objects || []).some((id) => tIds.has(id))).length);
+  });
+
+  await check('attributs ajoutés en 1.1 : opinion, CISA KEV, CVSS, échéance, empreinte', async () => {
+    const count = async (type, where) => (await engine.run({ type, where })).items.length;
+    const of = (t) => db.entities.filter((e) => e.entity_type === t);
+    assert.equal(await count('Opinion', { field: 'opinion', op: 'eq', value: 'agree' }), of('Opinion').filter((e) => e.opinion === 'agree').length);
+    assert.equal(await count('Vulnerability', { field: 'x_opencti_cisa_kev', op: 'eq', value: 'true' }), of('Vulnerability').filter((e) => e.x_opencti_cisa_kev === true).length);
+    assert.equal(await count('Vulnerability', { field: 'x_opencti_cvss_base_score', op: 'gte', value: 9 }), of('Vulnerability').filter((e) => e.x_opencti_cvss_base_score >= 9).length);
+    assert.equal(await count('Task', { field: 'due_date', op: 'lte', value: '2026-12-31T00:00:00.000Z' }), of('Task').filter((e) => e.due_date && e.due_date <= '2026-12-31T00:00:00.000Z').length);
+    const f = of('StixFile').find((e) => e.hashes && e.hashes['SHA-256']);
+    assert.equal(await count('StixFile', { field: 'hashes.SHA-256', op: 'eq', value: f.hashes['SHA-256'] }), 1);
+    assert.ok(await count('Attack-Pattern', { killChainPhase: ['initial-access'] }) > 0);
+  });
+
+  await check('catalogue des attributs filtrables (filterKeysSchema) et libellés OpenCTI', async () => {
+    const rel = OD.fields.filterable(REL).map((f) => f.key);
+    for (const k of ['start_time', 'stop_time', 'confidence', 'killChainPhases']) assert.ok(rel.includes(k), k);
+    assert.equal(OD.fields.kind('x_opencti_cvss_base_score', ['Vulnerability']), 'float');
+    assert.equal(OD.fields.kind('x_opencti_cisa_kev', ['Vulnerability']), 'boolean');
+    assert.equal(OD.fields.vocab('opinion', ['Opinion']), 'opinion_ov');
+    // la sévérité dépend du type (cas / incidents)
+    assert.notEqual(OD.fields.vocab('severity', ['Case-Rfi']), OD.fields.vocab('severity', ['Incident']));
+    assert.equal(OD.LABELS.label('start_time', REL), 'Début d’obs.'.replace('’', "'"));
+    assert.equal(OD.LABELS.label('relationship_type'), 'Type de relation');
+  });
+
+  await check('widgets sur des relations : répartition par type, carte des pays, courbe', async () => {
+    const W = OD.widgets;
+    const dist = W.blank('donut');
+    dist.dataSelection = [{ query: { type: REL, where: { from: { type: 'Intrusion-Set' } } } }];
+    dist.params.attribute = 'relationship_type';
+    const d = await W.compute(dist, { engine, time: OD.time.ALL });
+    const want = new Set(rels.filter((x) => byId.get(x.fromId)?.entity_type === 'Intrusion-Set').map((x) => x.relationship_type));
+    assert.deepEqual(new Set(d.groups.map((g) => g.key).filter((k) => k !== 'Autres')).size <= want.size, true);
+    assert.ok(d.groups.some((g) => g.key === 'targets'));
+    const map = W.blank('map');
+    map.dataSelection = [{ query: { type: REL, where: { all: [{ relationshipType: ['targets'] }, { to: { type: 'Country' } }] } } }];
+    const m = await W.compute(map, { engine, time: OD.time.ALL });
+    const nT = rels.filter((x) => x.relationship_type === 'targets' && byId.get(x.toId)?.entity_type === 'Country').length;
+    assert.equal(m.groups.reduce((s, g) => s + g.count, 0), nT);
+    assert.ok(m.groups.every((g) => g.entity.entity_type === 'Country'));
+    assert.equal(W.defaultDateField({ type: REL }), 'created_at');
+    const line = W.blank('line');
+    line.dataSelection = [{ query: { type: REL, where: { relationshipType: ['uses'] } } }];
+    line.params.dateField = 'start_time';
+    const l = await W.compute(line, { engine, time: OD.time.ALL });
+    assert.equal(l.series[0].values.reduce((a, b) => a + b, 0), rels.filter((x) => x.relationship_type === 'uses' && x.start_time).length);
+  });
+
+  await check('fiche d’une relation : extrémités, attributs, conteneurs qui la citent', async () => {
+    const cited = new Set(db.entities.filter((e) => e.entity_type === 'Report').flatMap((e) => e.objects || []));
+    const r = rels.find((x) => cited.has(x.id) && (x.killChainPhases || []).length) || rels.find((x) => cited.has(x.id));
+    const d = await engine.entityDetail(r.id);
+    assert.equal(d.isRelation, true);
+    assert.equal(d.entity.id, r.id);
+    assert.equal(d.entity.from.id, r.fromId);
+    assert.equal(d.entity.to.id, r.toId);
+    assert.match(d.entity.representative.main, / ➡️ /);
+    assert.equal(d.containerCount, db.entities.filter((e) => (e.objects || []).includes(r.id)).length);
+    assert.ok(d.containerCount >= 1);
+    // « Rapports qui la citent »
+    const reps = await engine.run({ type: 'Report', where: { contains: { type: REL, where: { ids: [r.id] } } } });
+    assert.equal(reps.items.length, db.entities.filter((e) => e.entity_type === 'Report' && (e.objects || []).includes(r.id)).length);
+    // relation visée par une autre relation : la fiche les liste
+    const relIds = new Set(rels.map((x) => x.id));
+    const target = rels.find((x) => relIds.has(x.fromId));
+    const d2 = await engine.entityDetail(target.fromId);
+    assert.equal(d2.isRelation, true);
+    assert.ok(d2.relationships.some((x) => x.id === target.id));
+    // une entité reste une entité
+    assert.equal((await engine.entityDetail(db.entities.find((e) => e.name === 'QuartzLoader').id)).isRelation, false);
+  });
+
+  await check('tableau : colonnes des relations et lien vers Données → Relations', async () => {
+    const { items } = await engine.run({ type: REL, where: { relationshipType: ['uses'] } });
+    assert.deepEqual(OD.table.defaultColumns(items).slice(0, 3), ['from', 'relationship_type', 'to']);
+    const app = { openctiUrl: (p) => `https://octi.example${p}` };
+    const links = OD.table.openctiLinks(app, items.slice(0, 3));
+    assert.equal(links.length, 1);
+    assert.match(links[0].url, /\/dashboard\/data\/relationships\?filters=/);
+  });
+
   if (failures) { console.error(`\n${failures} échec(s)`); process.exit(1); }
   console.log('\nTous les tests de fonctionnalités passent.');
 }

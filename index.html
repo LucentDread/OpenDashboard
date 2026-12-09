@@ -538,6 +538,14 @@ mark { background: color-mix(in srgb, var(--s4) 35%, transparent); color: inheri
 .d-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
 .d-head h3 { font-size: 20px; margin-top: 2px; }
 .d-desc { margin: 0; color: var(--ink-2); font-size: 13.5px; }
+.ent-pair { display: inline-flex; align-items: stretch; }
+.ent-pair .ent { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.ent-rel { border: 1px solid var(--line); border-left: 0; border-radius: 0 5px 5px 0; background: var(--surface); color: var(--ink-3); cursor: pointer; padding: 0 6px; font-size: 12px; }
+.ent-rel:hover { color: var(--ink); background: var(--surface-2); }
+.d-ends { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.d-end { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.d-end-role { font: 500 10.5px var(--f-mono); text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); }
+.d-arrow { font: 500 12px var(--f-mono); color: var(--ink-2); padding-top: 14px; }
 .d-fields { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
 .d-fields dt { color: var(--ink-3); }
 .d-fields dd { margin: 0; overflow-wrap: anywhere; }
@@ -798,6 +806,7 @@ dialog textarea { min-height: 260px; }
 <script src="js/opencti-relations.js"></script>
 <script src="js/mock-data.js"></script>
 <script src="js/mock-server.js"></script>
+<script src="js/opencti-filters.js"></script>
 <script src="js/labels.js"></script>
 <script src="js/engine.js"></script>
 <script src="js/examples.js"></script>

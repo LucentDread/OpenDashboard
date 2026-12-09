@@ -96,6 +96,7 @@
     'Identity': ['identité', 'identités', 'f'],
     'Stix-Domain-Object': ['entité', 'entités', 'f'],
     'Stix-Core-Object': ['entité', 'entités', 'f'],
+    'stix-core-relationship': ['relation', 'relations', 'f'],
   };
   function nounOf(type) {
     const t = asList(type)[0];
@@ -161,7 +162,15 @@
     created: ['la date de création originale', 'f'], published: ['la date de publication', 'f'], created_at: ['la date de création de la plate-forme', 'f'],
     modified: ['la date de modification originale', 'f'], updated_at: ['la date de modification', 'f'],
     first_seen: ['la première observation', 'f'], last_seen: ['la dernière observation', 'f'],
+    start_time: ['le début d’observation', 'm'], stop_time: ['la fin d’observation', 'f'],
   };
+  /** Groupe nominal d'un champ : connu ci-dessus, sinon son libellé OpenCTI entre guillemets. */
+  const fieldNoun = (key, ctx) => {
+    if (FIELDS[key]) return FIELDS[key];
+    const l = OD.LABELS ? OD.LABELS.label(key) : key;
+    return [`le champ ${ctx.q(l)}`, 'm'];
+  };
+  const fieldKind = (key) => (OD.fields && OD.fields.kind ? OD.fields.kind(key, ['Stix-Core-Object', 'stix-core-relationship']) : null);
   const DATE_PARTICIPLES = {
     created: 'créé{s}', published: 'publié{s}', created_at: 'créé{s} dans la plate-forme', modified: 'modifié{s}', updated_at: 'modifié{s} dans la plate-forme',
     first_seen: 'observé{s} pour la première fois', last_seen: 'observé{s} pour la dernière fois',
@@ -171,9 +180,12 @@
   const NUM_OPS = { gt: 'supérieur{e} à', gte: 'supérieur{e} ou égal{e} à', lt: 'inférieur{e} à', lte: 'inférieur{e} ou égal{e} à' };
 
   function fieldClause(c, subjectG, ctx) {
-    const [label, fg] = FIELDS[c.field] || [`le champ ${c.field}`, 'm'];
+    const [label, fg] = fieldNoun(c.field, ctx);
     const op = c.op || 'eq';
-    const values = asList(c.value).filter((v) => v !== '' && v !== null);
+    const kind = fieldKind(c.field);
+    let values = asList(c.value).filter((v) => v !== '' && v !== null);
+    // Booléens : Oui / Non comme dans OpenCTI
+    if (kind === 'boolean') values = values.map((v) => (String(v) === 'true' ? 'Oui' : String(v) === 'false' ? 'Non' : v));
     if (op === 'nil') return `dont ${label} n’est pas renseigné${fg === 'f' ? 'e' : ''}`;
     if (op === 'not_nil') return `dont ${label} est renseigné${fg === 'f' ? 'e' : ''}`;
 
@@ -183,6 +195,8 @@
       // « à partir du 1er janvier » / « avant le 3 mars »
       return `${part} ${DATE_OPS[op]} ${dates.join(' ou ')}`;
     }
+    // Autres dates (échéance, début d'observation…) : « dont la date … est à partir du … »
+    if (kind === 'date' && DATE_OPS[op]) return `dont ${label} est ${DATE_OPS[op]} ${values.map((v) => ctx.t(longDate(v))).join(' ou ')}`;
     if (NUM_OPS[op]) return `dont ${label} est ${agree(NUM_OPS[op], fg)} ${values.map(ctx.t).join(' ou ')}`;
 
     const one = values.length <= 1;
@@ -423,6 +437,25 @@
       return c.negate ? `qui ne contiennent pas ${startsWithVowel(plain) ? 'd’' : 'de '}${sq}` : `qui contiennent des ${sq}`;
     }
     if (c.ids) return `${c.negate ? 'hors' : 'parmi'} ${asList(c.ids).length} identifiant(s) désigné(s)`;
+    // Relations
+    if (c.relationshipType !== undefined) {
+      const v = asList(c.relationshipType).filter(Boolean);
+      if (!v.length) return '';
+      return `${c.negate ? 'qui ne sont pas ' : ''}de type ${joinValues(v, ctx, c.negate ? 'ni' : 'ou')}`;
+    }
+    if (c.killChainPhase !== undefined) {
+      const v = asList(c.killChainPhase);
+      return c.negate ? `qui ne sont associé{s} à aucune des phases de kill chain ${joinValues(v, ctx)}`.replace('{s}', agree('{s}', subject.g)) : `associé${agree('{s}', subject.g)} à la phase de kill chain ${joinValues(v, ctx)}`;
+    }
+    for (const [end, pos, negv] of [['from', 'qui partent', 'qui ne partent pas'], ['to', 'qui pointent vers', 'qui ne pointent pas vers'], ['fromOrTo', 'qui impliquent', 'qui n’impliquent pas']]) {
+      if (!c[end]) continue;
+      const sq = subQuery(c[end], ctx, trailing);
+      const plain = nounOf(c[end].type).pl;
+      const de = startsWithVowel(plain) ? 'd’' : 'de ';
+      if (end === 'from') return `${c.negate ? negv : pos} ${de}${sq}`;
+      if (end === 'to') return `${c.negate ? negv : pos} des ${sq}`;
+      return c.negate ? `${negv} ${de}${sq}` : `${pos} des ${sq}`;
+    }
     return '';
   }
 

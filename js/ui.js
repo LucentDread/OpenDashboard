@@ -159,6 +159,11 @@
   const TYPES = byGroupThenAlpha(RAW_TYPES.map(([v, l]) => (OBS_TYPES.has(v) || / \(observable\)$/.test(l) ? [v, l, 'Observables'] : [v, l])));
   const noun = (t, n = 2) => OD.phrase.noun(t, n === 1 ? 1 : 2);
   const phrase = (q) => OD.phrase.query(q, { html: true });
+  // Relations elles-mêmes (page Relations d'OpenCTI) : type de requête à part, en fin de liste.
+  const REL = OD.rel.TYPE;
+  const isRel = (t) => t === REL;
+  const QUERY_TYPES = [...TYPES, [REL, 'Toutes les relations', 'Relations']];
+  const typeLabel = (t) => QUERY_TYPES.find(([v]) => v === t)?.[1] || t;
   const CONTAINER_TYPES = ['Report', 'Grouping', 'Note', 'Opinion', 'Observed-Data', 'Case-Incident', 'Case-Rfi', 'Case-Rft', 'Feedback', 'Task', 'Container'];
   // Libellés : js/labels.js (mêmes noms que dans OpenCTI)
   const L = OD.LABELS.label;
@@ -183,6 +188,45 @@
   // Opérateurs de recherche textuelle : saisie d'un terme par ligne.
   const TERM_OPS = new Set(['contains', 'not_contains', 'starts_with', 'ends_with', 'not_starts_with', 'not_ends_with', 'search']);
   const DATE_OPS = { gt: 'après le', gte: 'à partir du', lt: 'avant le', lte: 'jusqu’au' };
+  // Opérateurs selon la nature du champ (filterKeysSchema d'OpenCTI)
+  const NUM_OPS = [['eq', '='], ['not_eq', '≠'], ['gt', '>'], ['gte', '≥'], ['lt', '<'], ['lte', '≤'], ['nil', 'est vide'], ['not_nil', 'est renseigné']];
+  const DATE_FIELD_OPS = [['gte', 'à partir du'], ['gt', 'après le'], ['lte', 'jusqu’au'], ['lt', 'avant le'], ['eq', 'le'], ['nil', 'est vide'], ['not_nil', 'est renseignée']];
+  const BOOL_OPS = [['eq', 'est'], ['nil', 'est vide'], ['not_nil', 'est renseigné']];
+  const VOCAB_OPS = [['eq', 'est'], ['not_eq', 'n’est pas'], ['nil', 'est vide'], ['not_nil', 'est renseigné']];
+  const DEFAULT_OP = { date: 'gte', integer: 'gte', float: 'gte', boolean: 'eq', vocabulary: 'eq', text: 'contains', string: 'contains' };
+  /** Nature d'un champ pour ce type : date, integer, float, boolean, vocabulary, text, string. */
+  function kindOf(field, ctxType) {
+    if (DATE_KEYS.has(field)) return 'date';
+    if (isText(field)) return 'text';
+    if (VOCAB_FIELDS[field]) return 'vocabulary';
+    return OD.fields.kind(field, [ctxType]) || 'string';
+  }
+  const opsFor = (kind) => ({ date: DATE_FIELD_OPS, integer: NUM_OPS, float: NUM_OPS, boolean: BOOL_OPS, vocabulary: VOCAB_OPS, text: TEXT_OPS }[kind] || OPS);
+  /**
+   * Champs proposés pour un type : les attributs usuels (FIELDS) puis tous les autres attributs
+   * filtrables d'OpenCTI pour ce type (filterKeysSchema), sous « Autres attributs ».
+   * Les références (libellés, auteur, marquages…) ont leurs propres conditions.
+   */
+  function fieldsFor(ctxType, current) {
+    const fk = OD.fields.filterable([ctxType]).filter((f) => f.kind !== 'ref');
+    const keys = new Set(fk.map((f) => f.key));
+    let base;
+    if (isRel(ctxType)) base = fk.map((f) => [f.key, f.label]);
+    else {
+      const usual = new Set(FIELDS.map(([k]) => k));
+      base = FIELDS.filter(([k]) => ['name', 'alias', 'entity_type'].includes(k) || keys.has(k) || !OD.filterKeys || OD.fields.applies(k, [ctxType]));
+      const extra = fk.filter((f) => !usual.has(f.key)).map((f) => [f.key, f.label, 'Autres attributs (OpenCTI)']);
+      base = [...base, ...byGroupThenAlpha(extra)];
+    }
+    if (current && !base.some(([k]) => k === current)) base.push([current, L(current, ctxType), 'Hors schéma pour ce type']);
+    return base;
+  }
+  /** Types de relation connus (table des relations de l'instance ou embarquée). */
+  function relationTypes() {
+    const set = new Set(['related-to', 'revoked-by']);
+    Object.values(relMap.mapping || {}).forEach((l) => l.forEach((r) => set.add(r)));
+    return [...set].sort();
+  }
 
   // Table des relations : copie embarquée (OpenCTI 6.7.7) en attendant celle de l'instance.
   let relMap = { mapping: (OD.relationsMapping || {}).mapping || {}, source: 'embarquée' };
@@ -300,6 +344,9 @@
     if (out.relatedTo) out.relatedTo = cleanQuery(out.relatedTo);
     if (out.containedIn) out.containedIn = cleanQuery(out.containedIn);
     if (out.contains) out.contains = cleanQuery(out.contains);
+    for (const k of ['from', 'to', 'fromOrTo']) if (out[k]) out[k] = cleanQuery(out[k]);
+    if (out.relationshipType !== undefined && !asList(out.relationshipType).length) return null;
+    if (out.killChainPhase !== undefined && !asList(out.killChainPhase).length) return null;
     if (out.citesRelation) {
       const r = { ...out.citesRelation };
       if (r.from) r.from = cleanQuery(r.from);
@@ -487,16 +534,28 @@
 
   function valueEditor(c, ctxType) {
     if (['nil', 'not_nil'].includes(c.op)) return null;
-    if (DATE_KEYS.has(c.field)) {
+    const kind = kindOf(c.field, ctxType);
+    if (kind === 'boolean') {
+      if (!['true', 'false'].includes(String(c.value))) { c.value = 'true'; Promise.resolve().then(syncDraft); }
+      return sel([['true', 'Oui'], ['false', 'Non']], String(c.value), (v) => { c.value = v; syncDraft(); }, { 'aria-label': 'Valeur' });
+    }
+    if (kind === 'integer' || kind === 'float') {
+      return h('input', {
+        type: 'number', step: kind === 'float' ? 'any' : 1, value: asList(c.value)[0] ?? '', 'aria-label': 'Valeur', class: 'num',
+        oninput: (e) => { c.value = e.target.value === '' ? '' : Number(e.target.value); syncDraft(); },
+      });
+    }
+    if (kind === 'date') {
       return h('input', {
         type: 'date', value: String(asList(c.value)[0] || '').slice(0, 10), 'aria-label': 'Date',
         oninput: (e) => { c.value = e.target.value ? `${e.target.value}T00:00:00.000Z` : ''; syncDraft(); },
       });
     }
     const exact = ['eq', 'not_eq', undefined].includes(c.op);
-    if (exact && VOCAB_FIELDS[c.field]) {
+    const vocab = kind === 'vocabulary' ? OD.fields.vocab(c.field, [ctxType]) || VOCAB_FIELDS[c.field] : null;
+    if (exact && vocab) {
       return picker({ values: c.value, onChange: setValue(c), placeholder: 'choisir dans le vocabulaire…', freeText: true, mode: modeOf(c),
-        load: (q) => engine.suggest('vocabulary', { search: q, category: VOCAB_FIELDS[c.field] }) });
+        load: (q) => engine.suggest('vocabulary', { search: q, category: vocab }) });
     }
     if (exact && (c.field === 'name' || c.field === 'alias')) {
       let validate = null;
@@ -604,14 +663,18 @@
     store.set('od.draft', draft);
   }
 
-  function renderQueryBox(q, { nested, verb, help }) {
+  function renderQueryBox(q, { nested, verb, help, allowRel = !nested }) {
     normalize(q);
-    const types = nested === 'container' ? TYPES.filter(([v]) => CONTAINER_TYPES.includes(v)) : TYPES;
+    const types = nested === 'container' ? TYPES.filter(([v]) => CONTAINER_TYPES.includes(v)) : allowRel ? QUERY_TYPES : TYPES;
     return h('div', { class: `qbox${nested ? ' nested' : ''}` },
       help ? h('div', { class: 'qhelp' }, help) : null,
       h('div', { class: 'qhead' },
         h('span', { class: 'verb' }, verb),
-        sel(types, q.type, (v) => { q.type = v; renderBuilder(); }, { 'aria-label': 'Type d’entité' }),
+        sel(types, q.type, (v) => {
+          // Entités ↔ relations : les conditions ne s'appliquent pas aux deux.
+          if (isRel(v) !== isRel(q.type) && groupList(q.where).length) { q.where = { all: [] }; toast('Conditions retirées : elles ne s’appliquent pas à ce type de résultat'); }
+          q.type = v; renderBuilder();
+        }, { 'aria-label': 'Type d’entité' }),
         h('input', { type: 'text', value: q.search || '', placeholder: 'mot-clé (facultatif)', 'aria-label': 'Recherche plein texte', oninput: (e) => { q.search = e.target.value; syncDraft(); } })),
       renderGroup(q.where, true, q.type, { groups: [] }));
   }
@@ -648,7 +711,7 @@
     const walk = (l) => {
       for (const c of l) {
         if (isGroup(c)) { if (groupList(c) === list) return l; const r = walk(groupList(c)); if (r) return r; }
-        for (const k of ['relatedTo', 'containedIn', 'contains']) {
+        for (const k of ['relatedTo', 'containedIn', 'contains', 'from', 'to', 'fromOrTo']) {
           if (c[k] && c[k].where && isGroup(c[k].where)) { const r = walk(groupList(c[k].where)); if (r) return r; }
         }
       }
@@ -744,8 +807,8 @@
     const box = h('div', { class: 'group' },
       h('div', { class: 'group-bar' },
         list.length > 1 || !isRoot ? seg : null,
-        h('span', { class: 'hint' }, list.length ? (key === 'all' ? 'des conditions suivantes' : 'des conditions suivantes') : (isRoot ? 'Aucune condition : toutes les entités du type.' : 'Groupe vide.')),
-        addMenu(list)),
+        h('span', { class: 'hint' }, list.length ? (key === 'all' ? 'des conditions suivantes' : 'des conditions suivantes') : (isRoot ? (isRel(ctxType) ? 'Aucune condition : toutes les relations.' : 'Aucune condition : toutes les entités du type.') : 'Groupe vide.')),
+        addMenu(list, ctxType)),
       list.length ? kids : null);
     // Dépôt sur le groupe lui-même (vide ou barre du groupe) : à la fin de sa liste.
     box.addEventListener('dragover', (e) => {
@@ -778,11 +841,33 @@
     ['Groupe de conditions', 'Imbriquer des « toutes » / « au moins une »', () => ({ any: [] })],
   ];
 
-  function addMenu(list) {
+  // Conditions sur les relations elles-mêmes
+  const REL_ADD_ITEMS = [
+    ['Type de relation', 'uses, targets, indicates…', () => ({ relationshipType: [] })],
+    ['Source', 'L’entité d’où part la relation', () => ({ from: { type: 'Intrusion-Set', where: { all: [] } } })],
+    ['Cible', 'L’entité vers laquelle pointe la relation', () => ({ to: { type: 'Malware', where: { all: [] } } })],
+    ['Source ou cible', 'Une des deux extrémités', () => ({ fromOrTo: { type: 'Country', where: { all: [] } } })],
+    ['Attribut', 'Début / fin d’observation, confiance, description…', () => ({ field: 'start_time', op: 'gte', value: '' })],
+    ['Libellé', 'Porte un ou plusieurs libellés', () => ({ label: [] })],
+    ['Auteur', 'Créée par une organisation', () => ({ author: [] })],
+    ['Marquage', 'TLP ou autre marquage', () => ({ marking: [] })],
+    ['Phase de kill chain', 'initial-access, persistence…', () => ({ killChainPhase: [] })],
+    ['Contenu dans…', 'Citée dans un rapport / conteneur filtré', () => ({ containedIn: { type: 'Report', where: { all: [] } } })],
+    ['Groupe de conditions', 'Imbriquer des « toutes » / « au moins une »', () => ({ any: [] })],
+  ];
+  const KCP_ITEM = ['Phase de kill chain', 'initial-access, persistence…', () => ({ killChainPhase: [] })];
+  function addItems(ctxType) {
+    if (isRel(ctxType)) return REL_ADD_ITEMS;
+    const items = ADD_ITEMS.slice();
+    if (OD.fields.filterable([ctxType]).some((f) => f.key === 'killChainPhases')) items.splice(5, 0, KCP_ITEM);
+    return items;
+  }
+
+  function addMenu(list, ctxType) {
     const wrap = h('div', { class: 'addmenu' });
     const btn = h('button', { type: 'button', class: 'btn small', 'aria-expanded': 'false' }, '+ Condition');
     const menu = h('div', { class: 'addmenu-list', role: 'menu', hidden: true },
-      ADD_ITEMS.map(([title, sub, make]) => h('button', {
+      addItems(ctxType).map(([title, sub, make]) => h('button', {
         type: 'button', role: 'menuitem',
         onclick: () => { list.push(make()); closeMenus(); renderBuilder(); },
       }, h('b', {}, title), h('small', {}, sub))));
@@ -939,13 +1024,15 @@
       return h('div', { class: 'cond' },
         h('div', { class: 'cond-row' },
           h('span', { class: 'cond-kind' }, 'attribut'),
-          sel(FIELDS, c.field, (v) => {
-            const wasDate = DATE_KEYS.has(c.field); c.field = v;
-            if (wasDate !== DATE_KEYS.has(v) || VOCAB_FIELDS[v]) c.value = '';
-            if (isText(v) && !TEXT_OPS.some(([o]) => o === c.op)) c.op = 'contains';
+          sel(fieldsFor(ctxType, c.field), c.field, (v) => {
+            const was = kindOf(c.field, ctxType); c.field = v;
+            const k = kindOf(v, ctxType);
+            if (was !== k || k === 'vocabulary') c.value = '';
+            if (was !== k || !opsFor(k).some(([o]) => o === c.op)) c.op = DEFAULT_OP[k] || 'contains';
+            delete c.mode;
             renderBuilder();
           }, { 'aria-label': 'Champ' }),
-          sel(isText(c.field) ? TEXT_OPS : OPS, isText(c.field) && c.op === 'search' ? 'contains' : c.op || 'eq', (v) => { c.op = v; if (!TERM_OPS.has(v)) delete c.mode; renderBuilder(); }, { 'aria-label': 'Opérateur' }),
+          sel(opsFor(kindOf(c.field, ctxType)), isText(c.field) && c.op === 'search' ? 'contains' : c.op || 'eq', (v) => { c.op = v; if (!TERM_OPS.has(v)) delete c.mode; renderBuilder(); }, { 'aria-label': 'Opérateur' }),
           removeBtn(list, i)),
         editor);
     }
@@ -983,7 +1070,7 @@
     if (c.contains) {
       return h('div', { class: 'cond' },
         h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, 'contient'), negateBox(c, 'exclure'), removeBtn(list, i)),
-        renderQueryBox(c.contains, { nested: true, verb: 'contenant des', help: 'Ce bloc décrit ce que le conteneur doit contenir (le « X »), pas le résultat.' }));
+        renderQueryBox(c.contains, { nested: true, verb: 'contenant des', allowRel: true, help: 'Ce bloc décrit ce que le conteneur doit contenir (le « X »), pas le résultat.' }));
     }
     if (c.citesRelation) {
       const r = c.citesRelation;
@@ -1001,6 +1088,29 @@
         h('div', { class: 'rel-src muted' }, 'Le conteneur (rapport…) doit citer la relation elle-même, pas seulement ses deux extrémités. Relations proposées pour les types source et cible choisis.'),
         renderQueryBox(r.from, { nested: true, verb: 'de', help: 'Source de la relation (ex. le mode opératoire).' }),
         renderQueryBox(r.to, { nested: true, verb: 'vers', help: 'Cible de la relation (ex. le pays).' }));
+    }
+    if (c.relationshipType !== undefined) {
+      return h('div', { class: 'cond' },
+        h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, L('relationship_type').toLowerCase()), negateBox(c, 'exclure'), removeBtn(list, i)),
+        picker({ values: c.relationshipType, placeholder: 'uses, targets…', freeText: true,
+          onChange: (arr) => { c.relationshipType = arr; syncDraft(); },
+          load: async (q) => relationTypes().filter((r) => !q || r.includes(q.toLowerCase())).map((r) => ({ value: r, label: r })) }));
+    }
+    if (c.killChainPhase !== undefined) {
+      return h('div', { class: 'cond' },
+        h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, 'phase de kill chain'), negateBox(c, 'exclure'), removeBtn(list, i)),
+        picker({ values: c.killChainPhase, placeholder: 'choisir des phases…', preload: true,
+          onChange: (arr) => { c.killChainPhase = arr; syncDraft(); },
+          load: (q) => engine.suggest('killChainPhase', { search: q }) }));
+    }
+    for (const [end, kind, verb, help] of [
+      ['from', 'source', 'depuis des', 'Ce bloc décrit l’entité d’où part la relation.'],
+      ['to', 'cible', 'vers des', 'Ce bloc décrit l’entité vers laquelle pointe la relation.'],
+      ['fromOrTo', 'source ou cible', 'impliquant des', 'Ce bloc décrit l’une des deux extrémités de la relation.']]) {
+      if (!c[end]) continue;
+      return h('div', { class: 'cond' },
+        h('div', { class: 'cond-row' }, h('span', { class: 'cond-kind' }, kind), negateBox(c, 'exclure'), removeBtn(list, i)),
+        renderQueryBox(c[end], { nested: true, verb, help, allowRel: true }));
     }
     if (c.ids) {
       return h('div', { class: 'cond' }, h('div', { class: 'cond-row' },
@@ -1046,7 +1156,7 @@
         h('span', {}, h('b', {}, res.stats.ms.toLocaleString('fr-FR')), 'ms'));
       $('#final-filters').textContent = JSON.stringify(res.filters, null, 2);
       $('#result-count').textContent = `(${res.items.length})`;
-      $('#results').replaceChildren(OD.table.render({ app, items: res.items, stateKey: 'explorer', onOpen: (n) => OD.dash.openEntity(n.id) }));
+      $('#results').replaceChildren(OD.table.render({ app, items: res.items, stateKey: 'explorer', onOpen: (n) => OD.dash.openEntity(n) }));
       if (!res.items.length && res.emptySubqueries.length) {
         $('#results').prepend(h('div', { class: 'note', style: 'margin:12px' },
           `Aucun résultat parce qu’une sous-requête ne trouve rien : ${res.emptySubqueries.map((d) => `« ${d} »`).join(', ')}. `,
@@ -1283,7 +1393,7 @@
   const app = {
     openctiLink, openctiUrl,
     h, $, $$, store, clone, toast, copy, picker, sel, namedEditor, propsEditor, MATCH_OPS, engine, transport, ensureReady, settings, noun, phrase, stripTags, esc,
-    resultsTable, tlpChip, statusChip, fmtDate, go, TYPES, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
+    resultsTable, tlpChip, statusChip, fmtDate, go, TYPES, QUERY_TYPES, typeLabel, isRel, FIELDS, VOCAB_FIELDS, DATE_KEYS, editSeries, relMap: () => relMap,
     currentQuery: () => (draft ? cleanQuery(draft) : null), cleanQuery,
     exploreQuery: (q) => { seriesEdit = null; renderEditBanner(); draft = normalize(clone(q)); $('#example-select').value = ''; renderBuilder(); go('explorateur'); runExplorer(); },
   };

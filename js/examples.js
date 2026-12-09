@@ -100,6 +100,50 @@
         },
       },
     },
+    {
+      id: 'rel-moa-malwares',
+      title: 'Relations « uses » des MOA vers des malwares, observées depuis 2026',
+      description: 'Les relations elles-mêmes (page Relations d’OpenCTI) : type, source, cible et début d’observation.',
+      query: {
+        type: 'stix-core-relationship',
+        where: {
+          all: [
+            { relationshipType: ['uses'] },
+            { from: { type: 'Intrusion-Set' } },
+            { to: { type: 'Malware' } },
+            { field: 'start_time', op: 'gte', value: '2026-01-01T00:00:00.000Z' },
+          ],
+        },
+      },
+    },
+    {
+      id: 'rel-quartzloader-rapports',
+      title: 'Relations autour de QuartzLoader citées dans des rapports',
+      description: 'Relations dont QuartzLoader est la source ou la cible, et qu’au moins un rapport cite.',
+      query: {
+        type: 'stix-core-relationship',
+        where: {
+          all: [
+            { fromOrTo: entityNamed('QuartzLoader') },
+            { containedIn: { type: 'Report' } },
+          ],
+        },
+      },
+    },
+    {
+      id: 'vuln-kev-critiques',
+      title: 'Vulnérabilités du catalogue CISA KEV avec un score CVSS ≥ 9',
+      description: 'Filtres sur les attributs propres aux vulnérabilités (booléen et nombre décimal).',
+      query: {
+        type: 'Vulnerability',
+        where: {
+          all: [
+            { field: 'x_opencti_cisa_kev', op: 'eq', value: 'true' },
+            { field: 'x_opencti_cvss_base_score', op: 'gte', value: 9 },
+          ],
+        },
+      },
+    },
   ];
 
   const byId = Object.fromEntries(examples.map((e) => [e.id, e]));
