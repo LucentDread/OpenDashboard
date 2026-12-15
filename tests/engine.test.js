@@ -114,11 +114,14 @@ async function main() {
       { type: 'Intrusion-Set', where: { all: [{ field: 'description', op: 'not_contains', value: 'espionage' }, { field: 'name', op: 'starts_with', value: 'T' }] } },
       { type: 'stix-core-relationship', where: { all: [{ relationshipType: ['uses'] }, { from: { type: 'Intrusion-Set', where: { field: 'name', op: 'contains', value: 'o' } } }] } },
       { type: 'stix-core-relationship', where: { all: [{ relationshipType: ['targets'] }, { to: { type: 'Country', where: { field: 'name', op: 'contains', value: 'a' } } }, { fromOrTo: { type: 'Intrusion-Set', where: { field: 'name', op: 'contains', value: 'r' } } }] } },
+      { type: 'Report', where: { all: [{ field: 'confidence', op: 'gte', value: 60 }, { any: [{ field: 'name', op: 'contains', value: ['quartz', 'RANSOM', 'énergie'] }, { contains: QZQ }] }] } },
+      { type: 'Report', where: { all: [{ label: ['espionnage'] }, { field: 'name', op: 'not_contains', value: ['activité'] }] } },
+      { type: 'Intrusion-Set', where: { all: [{ field: 'primary_motivation', op: 'eq', value: 'espionage' }, { field: 'aliases', op: 'starts_with', value: ['TA-', 'CH'] }, { field: 'name', op: 'ends_with', value: 'fox', mode: 'and' }] } },
       { type: 'Indicator', where: { all: [{ containedIn: { type: 'Report', where: { field: 'name', op: 'contains', value: 'quartz' } } }, { relatedTo: QZQ }] } },
     ];
     const ids = async (eng, q) => (await eng.run(q)).items.map((n) => n.id).sort();
     const variant = (planner) => new OD.Engine(transport, { relatedStrategy: strategy, pageSize: 7, planner });
-    const plain = variant(false);
+    const plain = new OD.Engine(transport, { relatedStrategy: strategy, pageSize: 7, planner: false, localPatterns: 0 });
     // Jointures : les deux sens imposés et le choix automatique ; exemples (une stratégie) : choix automatique.
     const cases = [...joins.map((q, i) => [`jointure ${i + 1}`, q, ['inverse', undefined]]),
       ...(strategy === 'regardingOf' ? OD.examples.map((e) => [e.id, e.query, [undefined]]) : [])];

@@ -477,6 +477,17 @@
     }
     return null;
   }
+  // Motifs de texte évaluables dans le navigateur : opérateur et champs lus par DISPLAY_FIELDS.
+  const PATTERN_OPS = new Set(['contains', 'not_contains', 'starts_with', 'not_starts_with', 'ends_with', 'not_ends_with']);
+  const PATTERN_FIELDS = new Set(['name', 'aliases', 'x_opencti_aliases', 'x_mitre_id', 'observable_value']);
+  const isPattern = (c) => !!c && PATTERN_FIELDS.has(c.field) && PATTERN_OPS.has(c.op);
+  /** La condition (ou un de ses groupes, hors sous-requêtes) contient-elle un motif de texte ? */
+  const hasPattern = (c) => !!c && typeof c === 'object' && (c.all || c.any ? (c.all || c.any).some(hasPattern) : isPattern(c));
+  function patternValue(n, field) {
+    if (field === 'name') return n.name ?? n.software_name;
+    if (field === 'aliases' || field === 'x_opencti_aliases') return n.aliases ?? n.x_opencti_aliases;
+    return n[field];
+  }
   const groupOf = (compiled) => fg('and', compiled.filter((r) => !r.group).map((r) => r.filter), compiled.filter((r) => r.group).map((r) => r.group));
 
   // ---------------------------------------------------------------------------
@@ -548,6 +559,7 @@
         containerPage: 50,      // conteneurs par page lorsqu'on lit leur contenu
         objectsPerContainer: 500,
         relatedStrategy: 'regardingOf', // 'regardingOf' (1 requête) | 'relationships' (parcourt les relations)
+        localPatterns: 2000,    // motifs de texte évalués ici si les autres conditions laissent au plus N résultats (0 : jamais)
         ...options,
       };
     }
@@ -648,6 +660,7 @@
      * rapports, au lieu de tous les indicateurs de la base. Même règle à chaque niveau.
      */
     async compileQuery(query, ctx) {
+      query = await this.localizePatterns(query, ctx);
       const types = asList(query.type);
       const where = query.where;
       const parts = !where ? [] : Array.isArray(where.all) ? where.all : [where];
@@ -682,6 +695,59 @@
         }
       }
       return current();
+    }
+
+    /**
+     * Motifs de texte (contient, finit par… sur le nom, les alias, l'ID MITRE, la valeur d'un
+     * observable) : Elasticsearch les évalue en parcourant tous les termes de l'index, une fois par
+     * mot, ce qui peut prendre des minutes avec des dizaines de mots. Quand les autres conditions de
+     * la requête (statut, dates, libellés…) ne laissent que peu de résultats, ceux-ci sont lus
+     * d'abord et les motifs sont évalués ici (sans tenir compte de la casse, comme OpenCTI) ; chaque
+     * motif devient la liste des identifiants qui le satisfont. Valable à toute profondeur de la
+     * condition (groupes OU compris), puisque le résultat est de toute façon pris parmi ces lus.
+     */
+    async localizePatterns(query, ctx) {
+      const max = this.options.localPatterns ?? 2000;
+      const where = query.where;
+      if (!max || !where || isRelQuery(query) || ctx.localized?.has(query)) return query;
+      const parts = Array.isArray(where.all) ? where.all : [where];
+      const cheap = parts.filter((c) => !hasPattern(c));
+      if (cheap.length === parts.length || !cheap.length) return query;
+      const types = asList(query.type);
+      // Conditions restantes : sans jointure (elles seraient résolues ici en entier).
+      const direct = cheap.filter((c) => !joinOf(c, types));
+      if (!direct.length) return query;
+      const filters = await this.compileWhere({ all: direct }, ctx, types);
+      const n = await this.countOf({ type: query.type, search: query.search }, filters, ctx);
+      if (n > max) return query;
+      const s = this.step(ctx, 'sub', `Candidats : ${describeQuery({ type: query.type, search: query.search })} (motifs de texte évalués sur ces ${n} résultats)`);
+      const nodes = n ? await this.fetchAll(Q_OBJECTS(DISPLAY_FIELDS), 'stixCoreObjects',
+        { types: types.length ? types : null, filters, search: query.search || null }, ctx, 'Candidats (motifs de texte)') : [];
+      // Valeur non lue (observable dont le champ n'est pas chargé) : on laisse faire OpenCTI.
+      let unknown = false;
+      const rewrite = (c) => {
+        if (!c || typeof c !== 'object') return c;
+        if (c.all) return { ...c, all: c.all.map(rewrite) };
+        if (c.any) return { ...c, any: c.any.map(rewrite) };
+        if (!isPattern(c)) return c;
+        const neg = c.op.startsWith('not_') !== !!c.negate;
+        const op = c.op.replace(/^not_/, '');
+        const terms = asList(c.value).map((v) => String(v).toLowerCase());
+        const ids = nodes.filter((nd) => {
+          const v = patternValue(nd, c.field);
+          if (v === undefined && !asList(nd.parent_types).includes('Stix-Domain-Object')) unknown = true;
+          const vals = asList(v).filter((x) => x != null).map((x) => String(x).toLowerCase());
+          const one = (t) => vals.some((x) => (op === 'contains' ? x.includes(t) : op === 'starts_with' ? x.startsWith(t) : x.endsWith(t)));
+          const ok = c.mode === 'and' ? terms.every(one) : terms.some(one);
+          return ok !== neg;
+        }).map((nd) => nd.id);
+        return { ids };
+      };
+      const out = { ...query, where: { all: [...cheap, ...parts.filter(hasPattern).map(rewrite)] } };
+      this.done(ctx, s, nodes.length, unknown ? 'valeurs non lues : motifs laissés à OpenCTI' : null);
+      if (unknown) return query;
+      (ctx.localized ||= new WeakSet()).add(out);
+      return out;
     }
 
     /** Nombre de résultats d'une requête et d'un FilterGroup déjà compilé (une requête, first: 1). */
