@@ -8,6 +8,8 @@ OpenCTI sait filtrer une liste d’entités avec des groupes ET/OU, mais un filt
 
 OpenDashboard exécute d’abord les sous-requêtes, puis réinjecte leurs résultats (des listes d’identifiants) comme filtres natifs dans la requête parente. La requête envoyée à OpenCTI reste un `FilterGroup` standard.
 
+**Le côté le plus restreint d’abord.** Avant chaque sous-requête, OpenDashboard compte (une requête légère chacun) les résultats de la requête avec ses conditions directes (nom, date, libellé…) et ceux de la sous-requête. Si la sous-requête est la plus petite, elle est résolue d’abord. Sinon, la requête est lue d’abord et la sous-requête est limitée à ce qui la concerne : « rapports dont le nom contient X et qui contiennent des indicateurs » lit les rapports X, puis les indicateurs de ces rapports, au lieu de tous les indicateurs de la base (liste tronquée au garde-fou, et résultat faux). La règle vaut pour *contient*, *contenu dans*, *lié à*, la source et la cible des relations et « ne contient pas le texte », à chaque niveau, dans l’explorateur, les widgets et la page Recherche. Les étapes « # Estimation » et « Candidats » du plan d’exécution montrent l’ordre choisi.
+
 C’est une **page HTML autonome** (HTML + JavaScript, sans framework, sans étape de build), qui parle à l’API GraphQL d’OpenCTI avec le jeton de l’utilisateur. Elle contient aussi un **mock** qui simule l’API d’OpenCTI 6.7.7 dans le navigateur, pour l’essayer sans instance.
 
 Version actuelle : **1.2.0** (pour OpenCTI 6.7.7 ; recherche des relations, filtres sur tous les attributs ; mock comparé à une instance 6.7.7, voir [CHANGELOG.md](CHANGELOG.md)).

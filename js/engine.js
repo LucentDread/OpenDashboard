@@ -460,6 +460,24 @@
   const hasConds = (w) => !!w && (Array.isArray(w.all) || Array.isArray(w.any) ? (w.all || w.any).some(hasConds) : Object.keys(w).length > 0);
   /** Sous-requête réduite à un type (ni condition ni mot-clé) : envoyée telle quelle (fromTypes…). */
   const plainQuery = (q) => !q.search && !hasConds(q.where) && !isRelQuery(q);
+  /**
+   * Condition qui dépend d'une sous-requête (« jointure ») → { kind, inner } ; null sinon.
+   * inner : la sous-requête dont les identifiants servent au filtre.
+   */
+  function joinOf(c, types) {
+    if (!c || typeof c !== 'object' || c.all || c.any) return null;
+    if (c.contains) return { kind: 'contains', inner: c.contains };
+    if (c.relatedTo) return { kind: 'relatedTo', inner: c.relatedTo };
+    if (c.containedIn) return { kind: 'containedIn', inner: c.containedIn };
+    for (const end of ['from', 'to', 'fromOrTo']) if (c[end] && !plainQuery(c[end])) return { kind: end, inner: c[end] };
+    // OpenCTI n'a pas de « not_search » : on cherche les entités qui contiennent le texte,
+    // puis on les exclut par identifiant.
+    if (c.field && TEXT_FIELDS.has(c.field) && (c.op === 'not_contains' || (c.negate && ['search', 'contains'].includes(c.op)))) {
+      return { kind: 'self', inner: { type: types && types.length ? types : 'Stix-Domain-Object', where: { field: c.field, op: 'search', value: c.value } } };
+    }
+    return null;
+  }
+  const groupOf = (compiled) => fg('and', compiled.filter((r) => !r.group).map((r) => r.filter), compiled.filter((r) => r.group).map((r) => r.group));
 
   // ---------------------------------------------------------------------------
   // Types abstraits → types concrets (pour croiser avec la table des relations)
@@ -541,7 +559,7 @@
     async run(query, { onStep, fields } = {}) {
       const ctx = { plan: [], cache: new Map(), onStep: onStep || (() => {}), requests: 0, t0: performance.now(), depth: 0 };
       const types = asList(query.type);
-      const filters = await this.compileWhere(query.where, ctx, types);
+      const filters = await this.compileQuery(query, ctx);
       const step = this.step(ctx, 'final', `Requête finale : ${describeQuery(query)}`);
       const items = isRelQuery(query)
         ? await this.fetchAll(Q_RELS(fields || REL_FIELDS), 'stixCoreRelationships', { filters, search: query.search || null }, ctx, 'Résultat final (relations)')
@@ -601,7 +619,7 @@
       if (ctx.cache.has(key)) return ctx.cache.get(key);
       ctx.depth++;
       const types = asList(query.type);
-      const filters = await this.compileWhere(query.where, ctx, types);
+      const filters = await this.compileQuery(query, ctx);
       const s = this.step(ctx, 'sub', `Sous-requête : ${describeQuery(query)}`);
       const nodes = isRelQuery(query)
         ? await this.fetchAll(Q_RELS('id entity_type representative { main }'), 'stixCoreRelationships', { filters, search: query.search || null }, ctx, `Sous-requête ${describeQuery(query)}`)
@@ -614,6 +632,158 @@
       ctx.depth--;
       ctx.cache.set(key, ids);
       return ids;
+    }
+
+    /**
+     * Compile la condition d'une requête en FilterGroup, en choisissant l'ordre des sous-requêtes :
+     * le côté qui donne le moins de résultats d'abord.
+     *
+     * Une « jointure » est une condition qui dépend d'une autre requête (contient, lié à, contenu
+     * dans, source / cible d'une relation, texte absent). Avant de la résoudre, on compte, en une
+     * requête chacun, les résultats de la requête avec ses seules conditions directes et ceux de la
+     * sous-requête (majorant : ses conditions directes). Si la sous-requête est la plus petite, elle
+     * est résolue d'abord (identifiants → filtre). Sinon on lit d'abord les résultats de la requête
+     * (« candidats ») et la sous-requête est limitée à ce qui les concerne : « rapports dont le nom
+     * contient X qui contiennent des indicateurs » lit les rapports X, puis les indicateurs de ces
+     * rapports, au lieu de tous les indicateurs de la base. Même règle à chaque niveau.
+     */
+    async compileQuery(query, ctx) {
+      const types = asList(query.type);
+      const where = query.where;
+      const parts = !where ? [] : Array.isArray(where.all) ? where.all : [where];
+      const joins = [];
+      const compiled = [];
+      if (this.options.planner !== false) parts.forEach((c) => { const j = joinOf(c, types); if (j) joins.push({ c, j }); });
+      if (!joins.length) return this.compileWhere(where, ctx, types);
+      for (const c of parts) if (!joins.some((x) => x.c === c)) compiled.push(await this.compileCond(c, ctx, types));
+      const current = () => groupOf(compiled);
+      for (const x of joins) x.est = await this.estimate(x.j.inner, ctx);
+      joins.sort((a, b) => a.est - b.est);
+      while (joins.length) {
+        const next = joins[0];
+        // options.planner : 'forward' / 'inverse' imposent un sens (tests) ; false : sans planification.
+        const force = this.options.planner;
+        const n0 = (next.est === 0 && force !== 'inverse') || next.j.inner.where?.ids ? Infinity : await this.countOf(query, current(), ctx);
+        if (n0 === 0) { compiled.push({ filter: this.idFilter('ids', [], false) }); break; }
+        // Sous-requête réduite à une liste d'identifiants (posée par un niveau supérieur) : toujours d'abord.
+        const seed = !!next.j.inner.where?.ids;
+        if (seed || n0 > this.options.maxItems || force === 'forward' || (force !== 'inverse' && next.est <= n0)) {
+          joins.shift();
+          compiled.push({ filter: await this.joinFilter(next.c, next.j, await this.forwardIds(next.j, types, ctx), ctx) });
+          continue;
+        }
+        // Les résultats de la requête sont moins nombreux : on part d'eux.
+        let cand = await this.candidates(query, current(), ctx, next.est);
+        while (joins.length) {
+          const x = joins.shift();
+          const ids = await this.inverseIds(x.c, x.j, cand, types, ctx);
+          compiled.push({ filter: await this.joinFilter(x.c, x.j, ids, ctx) });
+          if (joins.length) cand = await this.candidates(query, current(), ctx, joins[0].est);
+        }
+      }
+      return current();
+    }
+
+    /** Nombre de résultats d'une requête et d'un FilterGroup déjà compilé (une requête, first: 1). */
+    async countOf(query, filters, ctx, label = null) {
+      const key = `count:${JSON.stringify([query.type, query.search, filters])}`;
+      if (ctx.cache.has(key)) return ctx.cache.get(key);
+      const types = asList(query.type);
+      const s = this.step(ctx, 'count', label || `Estimation : ${describeQuery({ type: query.type, search: query.search })}${filters.filters.length || filters.filterGroups.length ? ' (conditions déjà appliquées)' : ''}`);
+      const data = isRelQuery(query)
+        ? await this.gql(ctx, Q_RELS('id'), { filters, search: query.search || null, first: 1 }, s.label)
+        : await this.gql(ctx, Q_OBJECTS('id'), { types: types.length ? types : null, filters, search: query.search || null, first: 1 }, s.label);
+      const n = (isRelQuery(query) ? data.stixCoreRelationships : data.stixCoreObjects).pageInfo.globalCount || 0;
+      this.done(ctx, s, n);
+      ctx.cache.set(key, n);
+      return n;
+    }
+
+    /** Majorant du nombre de résultats d'une sous-requête : ses conditions directes seulement. */
+    async estimate(query, ctx) {
+      const types = asList(query.type);
+      const parts = !query.where ? [] : Array.isArray(query.where.all) ? query.where.all : [query.where];
+      const direct = parts.filter((c) => !joinOf(c, types));
+      ctx.depth++;
+      const filters = await this.compileWhere(direct.length ? { all: direct } : null, ctx, types);
+      const n = await this.countOf(query, filters, ctx, `Estimation : ${describeQuery({ ...query, where: direct.length ? { all: direct } : undefined })}`);
+      ctx.depth--;
+      return n;
+    }
+
+    /** Résultats de la requête (identifiants, et extrémités pour des relations). */
+    async candidates(query, filters, ctx, other) {
+      const types = asList(query.type);
+      const s = this.step(ctx, 'sub', `Candidats : ${describeQuery({ type: query.type, search: query.search })} (moins nombreux que la sous-requête, ~${other})`);
+      const ends = '... on StixCoreObject { id } ... on StixCoreRelationship { id }';
+      const nodes = isRelQuery(query)
+        ? await this.fetchAll(Q_RELS(`id from { ${ends} } to { ${ends} }`), 'stixCoreRelationships', { filters, search: query.search || null }, ctx, 'Candidats')
+        : await this.fetchAll(Q_OBJECTS('id'), 'stixCoreObjects', { types: types.length ? types : null, filters, search: query.search || null }, ctx, 'Candidats');
+      this.done(ctx, s, nodes.length);
+      return {
+        ids: nodes.map((n) => n.id),
+        from: nodes.map((n) => n.from?.id).filter(Boolean),
+        to: nodes.map((n) => n.to?.id).filter(Boolean),
+      };
+    }
+
+    /** Identifiants nécessaires au filtre d'une jointure, sous-requête résolue en entier. */
+    async forwardIds(j, types, ctx) {
+      if (j.kind === 'containedIn') return this.containerObjects(j.inner, types.includes(REL) ? [REL] : types, ctx);
+      return this.resolveIds(j.inner, ctx);
+    }
+
+    /** Mêmes identifiants, la sous-requête limitée à ce qui touche les candidats (cand). */
+    async inverseIds(c, j, cand, types, ctx) {
+      const and = (q, extra) => ({ ...q, where: hasConds(q.where) ? { all: [q.where, extra] } : extra });
+      const self = { type: types.length ? types : undefined, where: { ids: cand.ids } };
+      if (!cand.ids.length) return [];
+      switch (j.kind) {
+        case 'contains': return this.resolveIds(and(j.inner, { containedIn: self }), ctx);
+        case 'relatedTo': {
+          const dir = c.direction === 'out' ? 'in' : c.direction === 'in' ? 'out' : c.direction;
+          return this.resolveIds(and(j.inner, { relatedTo: self, ...(c.relationship ? { relationship: c.relationship } : {}), ...(dir ? { direction: dir } : {}) }), ctx);
+        }
+        case 'containedIn': {
+          const containers = await this.resolveIds(and(j.inner, { contains: self }), ctx);
+          if (!containers.length) return [];
+          const keep = new Set(cand.ids);
+          const objs = await this.containerObjects({ type: j.inner.type, where: { ids: containers } }, types.includes(REL) ? [REL] : types, ctx);
+          return objs.filter((id) => keep.has(id));
+        }
+        case 'self': return this.resolveIds(and(j.inner, { ids: cand.ids }), ctx);
+        default: { // from / to / fromOrTo
+          const ends = j.kind === 'from' ? cand.from : j.kind === 'to' ? cand.to : [...cand.from, ...cand.to];
+          const uniq = [...new Set(ends)];
+          return uniq.length ? this.resolveIds(and(j.inner, { ids: uniq }), ctx) : [];
+        }
+      }
+    }
+
+    /** Filtre d'une jointure, à partir des identifiants de sa sous-requête. */
+    async joinFilter(c, j, ids, ctx) {
+      switch (j.kind) {
+        case 'contains': return this.idFilter('objects', ids, c.negate);
+        case 'containedIn': return this.idFilter('ids', ids, c.negate);
+        case 'self': return this.idFilter('ids', ids, true);
+        case 'relatedTo': {
+          const relTypes = asList(c.relationship);
+          const direction = c.direction || 'both';
+          // regardingOf ignore le sens : on ne l'utilise que pour « peu importe le sens ».
+          if (direction === 'both' && this.options.relatedStrategy === 'regardingOf') {
+            // Contrat OpenCTI : la négation se met sur l'opérateur de la valeur « id ».
+            const values = [{ key: 'id', values: ids.length ? ids : [NONE], operator: c.negate ? 'not_eq' : 'eq' }];
+            if (relTypes.length) values.push({ key: 'relationship_type', values: relTypes });
+            return { key: ['regardingOf'], values, operator: 'eq', mode: 'or' };
+          }
+          const other = await this.walkRelationships(ids, relTypes, direction, ctx);
+          return this.idFilter('ids', other, c.negate);
+        }
+        default: {
+          const idKey = { from: 'fromId', to: 'toId', fromOrTo: 'fromOrToId' }[j.kind];
+          return { key: [idKey], values: ids.length ? ids : [NONE], operator: c.negate ? 'not_eq' : 'eq', mode: c.negate ? 'and' : 'or' };
+        }
+      }
     }
 
     /** Compile une condition en FilterGroup OpenCTI (en exécutant les sous-requêtes). */
@@ -657,14 +827,14 @@
         }
       }
 
-      if (c.field && TEXT_FIELDS.has(c.field) && ['search', 'contains', 'not_contains'].includes(c.op)) {
+      // Conditions qui dépendent d'une sous-requête (contient, lié à, contenu dans, extrémités,
+      // texte absent) : sous-requête résolue en identifiants. compileQuery choisit l'ordre.
+      const j = joinOf(c, types || []);
+      if (j) return { filter: await this.joinFilter(c, j, await this.forwardIds(j, types || [], ctx), ctx) };
+
+      if (c.field && TEXT_FIELDS.has(c.field) && ['search', 'contains'].includes(c.op)) {
         const values = asList(c.value).map(searchValue).filter(Boolean);
-        const negate = c.op === 'not_contains' || !!c.negate;
-        if (!negate) return { filter: { key: [c.field], values, operator: 'search', mode: 'or' } };
-        // OpenCTI n'a pas de « not_search » : on cherche les entités qui contiennent le texte,
-        // puis on les exclut par identifiant.
-        const ids = await this.resolveIds({ type: types && types.length ? types : 'Stix-Domain-Object', where: { field: c.field, op: 'search', value: c.value } }, ctx);
-        return { filter: this.idFilter('ids', ids, true) };
+        return { filter: { key: [c.field], values, operator: 'search', mode: 'or' } };
       }
 
       if (c.field) {
@@ -694,47 +864,19 @@
       }
       // Relations : source, cible, l'une ou l'autre. Sans condition sur l'extrémité, seul son type
       // est envoyé (fromTypes…) ; sinon la sous-requête est résolue en identifiants (fromId…).
-      for (const [end, typeKey, idKey] of [['from', 'fromTypes', 'fromId'], ['to', 'toTypes', 'toId'], ['fromOrTo', 'elementWithTargetTypes', 'fromOrToId']]) {
+      for (const [end, typeKey] of [['from', 'fromTypes', 'fromId'], ['to', 'toTypes', 'toId'], ['fromOrTo', 'elementWithTargetTypes', 'fromOrToId']]) {
         if (!c[end]) continue;
         const q = c[end];
         const neg = { operator: c.negate ? 'not_eq' : 'eq', mode: c.negate ? 'and' : 'or' };
-        if (plainQuery(q)) {
-          const t = asList(q.type).filter((x) => x && x !== 'Stix-Core-Object');
-          if (!t.length) return { group: fg('and') };
-          return { filter: { key: [typeKey], values: t, ...neg } };
-        }
-        const ids = await this.resolveIds(q, ctx);
-        return { filter: { key: [idKey], values: ids.length ? ids : [NONE], ...neg } };
-      }
-
-      if (c.contains) {
-        const ids = await this.resolveIds(c.contains, ctx);
-        return { filter: this.idFilter('objects', ids, c.negate) };
-      }
-
-      if (c.relatedTo) {
-        const ids = await this.resolveIds(c.relatedTo, ctx);
-        const relTypes = asList(c.relationship);
-        const direction = c.direction || 'both';
-        // regardingOf ignore le sens : on ne l'utilise que pour « peu importe le sens ».
-        if (direction === 'both' && this.options.relatedStrategy === 'regardingOf') {
-          // Contrat OpenCTI : la négation se met sur l'opérateur de la valeur « id ».
-          const values = [{ key: 'id', values: ids.length ? ids : [NONE], operator: c.negate ? 'not_eq' : 'eq' }];
-          if (relTypes.length) values.push({ key: 'relationship_type', values: relTypes });
-          return { filter: { key: ['regardingOf'], values, operator: 'eq', mode: 'or' } };
-        }
-        const other = await this.walkRelationships(ids, relTypes, direction, ctx);
-        return { filter: this.idFilter('ids', other, c.negate) };
+        // (extrémité avec conditions : jointure, traitée plus haut)
+        const t = asList(q.type).filter((x) => x && x !== 'Stix-Core-Object');
+        if (!t.length) return { group: fg('and') };
+        return { filter: { key: [typeKey], values: t, ...neg } };
       }
 
       if (c.citesRelation) {
         const ids = await this.citedRelations(c.citesRelation, ctx);
         return { filter: this.idFilter('objects', ids, c.negate) };
-      }
-
-      if (c.containedIn) {
-        const ids = await this.containerObjects(c.containedIn, types.includes(REL) ? [REL] : types, ctx);
-        return { filter: this.idFilter('ids', ids, c.negate) };
       }
 
       throw new Error(`Condition inconnue : ${JSON.stringify(c)}`);
@@ -823,7 +965,7 @@
         else vars.fromOrToId = part;
         const rels = await this.fetchAll(Q_RELATIONSHIPS, 'stixCoreRelationships', vars, ctx, `Parcours des relations ${arrow}`);
         rels.forEach((r) => {
-          if (!r.from || !r.to) return;
+          if (!r.from?.id || !r.to?.id) return; // extrémité qui est une relation : hors champ
           if (direction === 'out') other.add(r.from.id);
           else if (direction === 'in') other.add(r.to.id);
           else {
@@ -1125,7 +1267,7 @@
     async containerObjects(containerQuery, targetTypes, ctx) {
       ctx.depth++;
       const cTypes = asList(containerQuery.type);
-      const where = await this.compileWhere(containerQuery.where, ctx, cTypes);
+      const where = await this.compileQuery(containerQuery, ctx);
       if (cTypes.length) where.filters.push({ key: ['entity_type'], values: cTypes, operator: 'eq', mode: 'or' });
       const s = this.step(ctx, 'sub', `Conteneurs : ${describeQuery(containerQuery)} → contenu ${targetTypes.join(' | ') || ''}`);
       const ids = new Set();

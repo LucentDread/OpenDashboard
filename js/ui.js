@@ -1129,7 +1129,7 @@
   // Exécution dans l'explorateur
   // ---------------------------------------------------------------------------
   function renderPlan(plan) {
-    const ICO = { sub: '↳', lookup: '⌕', rel: '⇄', final: '■' };
+    const ICO = { sub: '↳', lookup: '⌕', rel: '⇄', count: '#', final: '■' };
     $('#plan').replaceChildren(...plan.map((s) => h('li', { class: `${s.status}${s.kind === 'final' ? ' final' : ''}` },
       h('span', { class: 'ico' }, s.status === 'running' ? '…' : ICO[s.kind] || '·'),
       h('span', { style: `padding-left:${s.depth * 14}px` }, s.label,

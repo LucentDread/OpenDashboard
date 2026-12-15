@@ -17,7 +17,7 @@ require('../js/examples.js');
 const OD = globalThis.OD;
 
 async function main() {
-  const mock = OD.createMockServer(graphql, OD.mockData.build(), { latency: null });
+  const mock = OD.createMockServer(graphql, OD.mockData.build(), { latency: 0 });
   let failures = 0;
 
   for (const strategy of ['regardingOf', 'relationships']) {
@@ -98,6 +98,53 @@ async function main() {
         assert.ok(r.plan.length >= 1);
       });
     }
+
+    // Ordre des sous-requêtes : mêmes résultats quel que soit le côté résolu d'abord.
+    const QZQ = { type: 'Malware', where: { field: 'name', op: 'eq', value: 'QuartzLoader' } };
+    const joins = [
+      { type: 'Report', where: { all: [{ field: 'name', op: 'contains', value: 'quartzloader' }, { contains: { type: 'Indicator' } }] } },
+      { type: 'Report', where: { all: [{ field: 'name', op: 'contains', value: 'quartzloader' }, { contains: { type: 'Indicator' }, negate: true }] } },
+      { type: 'Report', where: { contains: QZQ } },
+      { type: 'Report', where: { all: [{ contains: QZQ }, { contains: { type: 'Intrusion-Set' } }, { field: 'confidence', op: 'gte', value: 50 }] } },
+      { type: 'Report', where: { all: [{ contains: { type: 'Indicator', where: { relatedTo: QZQ } } }, { field: 'name', op: 'contains', value: 'quartz' }] } },
+      { type: 'Intrusion-Set', where: { all: [{ field: 'name', op: 'eq', value: ['Tidal Fox', 'Silent Quarry', 'Copper Moth'] }, { relatedTo: { type: 'Malware' }, relationship: ['uses'], direction: 'out' }] } },
+      { type: 'Intrusion-Set', where: { all: [{ field: 'name', op: 'eq', value: ['Tidal Fox', 'Silent Quarry'] }, { relatedTo: { type: 'Malware' }, relationship: ['uses'], negate: true }] } },
+      { type: 'Malware', where: { all: [{ field: 'name', op: 'eq', value: ['QuartzLoader', 'Emotet'] }, { containedIn: { type: 'Report' } }] } },
+      { type: 'Malware', where: { all: [{ field: 'name', op: 'eq', value: ['QuartzLoader'] }, { containedIn: { type: 'Report' }, negate: true }] } },
+      { type: 'Intrusion-Set', where: { all: [{ field: 'description', op: 'not_contains', value: 'espionage' }, { field: 'name', op: 'starts_with', value: 'T' }] } },
+      { type: 'stix-core-relationship', where: { all: [{ relationshipType: ['uses'] }, { from: { type: 'Intrusion-Set', where: { field: 'name', op: 'contains', value: 'o' } } }] } },
+      { type: 'stix-core-relationship', where: { all: [{ relationshipType: ['targets'] }, { to: { type: 'Country', where: { field: 'name', op: 'contains', value: 'a' } } }, { fromOrTo: { type: 'Intrusion-Set', where: { field: 'name', op: 'contains', value: 'r' } } }] } },
+      { type: 'Indicator', where: { all: [{ containedIn: { type: 'Report', where: { field: 'name', op: 'contains', value: 'quartz' } } }, { relatedTo: QZQ }] } },
+    ];
+    const ids = async (eng, q) => (await eng.run(q)).items.map((n) => n.id).sort();
+    const variant = (planner) => new OD.Engine(transport, { relatedStrategy: strategy, pageSize: 7, planner });
+    const plain = variant(false);
+    // Jointures : les deux sens imposés et le choix automatique ; exemples (une stratégie) : choix automatique.
+    const cases = [...joins.map((q, i) => [`jointure ${i + 1}`, q, ['inverse', undefined]]),
+      ...(strategy === 'regardingOf' ? OD.examples.map((e) => [e.id, e.query, [undefined]]) : [])];
+    for (const [label, q, planners] of cases) {
+      await check(`ordre des sous-requêtes indifférent (${label})`, async () => {
+        const ref = await ids(plain, q);
+        for (const p of planners) assert.deepEqual(await ids(variant(p), q), ref, `planner ${p}`);
+      });
+    }
+  }
+
+  // Sous-requête trop grande : on part des rapports, moins nombreux.
+  {
+    const transport = new OD.Transport();
+    transport.configure({ mode: 'mock', mock });
+    const q = { type: 'Report', where: { all: [{ field: 'name', op: 'contains', value: 'quartzloader' }, { contains: { type: 'Stix-Core-Object' } }] } };
+    const full = (await new OD.Engine(transport, { planner: false }).run(q)).items.length;
+    assert.equal(full, 2);
+    const small = { maxItems: 10, pageSize: 10 };
+    const naive = await new OD.Engine(transport, { ...small, planner: false }).run(q);
+    const planned = await new OD.Engine(transport, small).run(q);
+    assert.ok(naive.items.length < full, 'sans planification, la sous-requête tronquée perd des rapports');
+    assert.equal(planned.items.length, full);
+    assert.ok(planned.plan.some((s) => /^Candidats/.test(s.label)));
+    assert.ok(!planned.plan.some((s) => s.warn === 'tronqué'));
+    console.log('ok   sous-requête trop grande : les rapports d’abord, résultat complet');
   }
 
   // Agrégations

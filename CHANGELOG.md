@@ -1,5 +1,12 @@
 # Changements
 
+## Non publié
+
+### Sous-requêtes : le côté le plus restreint d’abord
+- Une sous-requête n’est plus toujours exécutée en premier. Le moteur compte d’abord, en une requête légère chacun, les résultats de la requête (conditions directes : nom, dates, libellés…) et ceux de la sous-requête, puis commence par le plus petit. « Rapports dont le nom contient X et qui contiennent des indicateurs » lit les rapports X, puis seulement les indicateurs qu’ils contiennent ; avant, tous les indicateurs de la base étaient lus, la liste était tronquée au garde-fou et la recherche ne renvoyait rien.
+- Vaut pour *contient*, *contenu dans*, *lié à* (dans les deux sens), la source, la cible ou l’une des extrémités d’une relation et « ne contient pas le texte », exclusions comprises, à tous les niveaux d’imbrication : explorateur, widgets et page Recherche (filtres « Lié à une entité », « Contenu dans un rapport »).
+- Plan d’exécution : étapes « # Estimation » (comptes) et « Candidats » (résultats lus avant la sous-requête).
+
 ## 1.2.0 — 2026-12-09
 
 ### Chercher les relations elles-mêmes

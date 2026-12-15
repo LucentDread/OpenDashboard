@@ -65,7 +65,8 @@
     if (st.text) conds.push({ any: [{ field: 'description', op: 'contains', value: st.text }, { field: 'content', op: 'contains', value: st.text }] });
     if (st.since) conds.push({ field: 'created', op: 'gte', value: `${st.since}T00:00:00.000Z` });
     if (!conds.length) return null;
-    return app.engine.compileWhere({ all: conds }, app.engine.newCtx(), []);
+    // Requête sans type : les mêmes filtres servent à la liste (types choisis) et au décompte par type.
+    return app.engine.compileQuery({ search: st.q || undefined, where: { all: conds } }, app.engine.newCtx());
   }
 
   async function run({ more = false } = {}) {
